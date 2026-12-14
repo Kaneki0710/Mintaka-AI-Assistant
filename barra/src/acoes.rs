@@ -171,6 +171,60 @@ pub(crate) fn abrir_menu_iniciar() {
     }
 }
 
+impl App {
+    /// O sino aparece nesta barra? No estilo Dock ele fica na barra de cima; sem ela, no próprio dock.
+    pub(crate) fn tem_sino(&self) -> bool {
+        self.cfg.mostrar_notificacoes && !(self.dock() && self.quer_topo())
+    }
+
+    /// O widget de música segue a mesma regra de lugar do sino.
+    pub(crate) fn tem_musica(&self) -> bool {
+        self.cfg.musica && !(self.dock() && self.quer_topo())
+    }
+
+    /// Trocar os avisos só vale com o sino ligado (senão ninguém mostraria nada).
+    pub(crate) fn ligar_notificacoes(&self) {
+        let trocar = self.cfg.mostrar_notificacoes && self.cfg.notif_avisos && notif::avisos::DONO.load(Ordering::SeqCst);
+        notif::ligar(self.hwnd, self.tem_sino(), trocar);
+    }
+
+    /// Onde o sino está na tela e para que lado as janelas dele abrem.
+    pub(crate) fn ancora_sino(&self) -> Option<notif_painel::Ancora> {
+        let i = self.botoes.iter().position(|b| b.alvo == Alvo::Notif)?;
+        let (botao, lado) = if self.dock() {
+            let (x0, x1, _) = *self.layout_dock().get(i)?;
+            let e = self.tam_logico().1 as f32;
+            let (a, b, c, d) = dock::mapear(self.lado_dock(), e, x0, self.extra as f32, x1, (self.extra + self.altura()) as f32);
+            let (ox, oy) = self.pos_janela;
+            (RECT { left: ox + a as i32, top: oy + b as i32, right: ox + c as i32, bottom: oy + d as i32 }, self.lado_dock())
+        } else {
+            let (r, b) = (self.rect_tela(), self.botoes[i].rc);
+            (RECT { left: r.left + b.left, top: r.top, right: r.left + b.right, bottom: r.bottom }, if self.cfg.posicao == "cima" { 3 } else { 0 })
+        };
+        Some(notif_painel::Ancora { botao, lado, esc: self.escala, fundo: cor(&self.cfg.cor_fundo, 0x101010), destaque: self.destaque(),
+                                    texto: cor(&self.cfg.cor_texto, 0xffffff), face_icones: self.face_icones.clone() })
+    }
+}
+
+/// A lista de notificações mudou: contador, menu aberto e avisos (só a barra do monitor principal avisa).
+pub(crate) fn chegou_notificacao(hwnd: HWND) {
+    redesenhar_barra();
+    notif_painel::atualizar();
+    let mut novas = notif::pegar_novas();
+    if notif_painel::aberto() && !novas.is_empty() {
+        notif::marcar_vistas(); // chegou com o menu aberto: a pessoa já está vendo
+        return;
+    }
+    let Some((ligado, ancora)) = com_app(|a| (a.tem_sino() && a.cfg.notif_avisos, a.ancora_sino())) else { return };
+    if !ligado || novas.is_empty() || (extra() && !notif::exemplo()) || notif::nao_perturbe() || tela_cheia::tela_cheia_na_frente(hwnd) {
+        return;
+    }
+    novas.retain(|n| !notif::avisos::silenciado(&n.aumid));
+    if let Some(a) = ancora {
+        notif_painel::avisar(a, novas);
+    }
+}
+
 /// Calendário do relógio (abre encostado nele; clicar de novo fecha).
 pub(crate) fn abrir_calendario() {
     if let Some((barra, dir, esc, cores, face, dados)) = com_app(|a| {
@@ -213,8 +267,8 @@ pub(crate) fn menu_perfil(hwnd: HWND) {
     let v = vec![
         I::cabecalho(&perfil::nome(), &perfil::ligado_ha(), foto),
         I::separador(),
-        I::novo(1, "Configurações do Orion", "\u{E713}"),
-        I::novo(2, "Plugins do Orion", "\u{EA86}"),
+        I::novo(1, "Configurações do Mintaka", "\u{E713}"),
+        I::novo(2, "Plugins do Mintaka", "\u{EA86}"),
         I::novo(3, "Configurações do Windows", "\u{E770}"),
         I::novo(4, "Sua conta", "\u{E77B}"),
         I::separador(),
@@ -335,7 +389,7 @@ pub(crate) fn menu_monitor_config() {
     let painel = com_app(|a| a.cfg.monitor_painel).unwrap_or(true);
     let mut v = vec![I::marca(10, "Ao clicar: painel com gráficos", painel), I::marca(11, "Ao clicar: menu simples", !painel), I::separador()];
     v.extend(itens_metricas());
-    v.extend([I::separador(), I::novo(12, "Mais opções nas Configurações do Orion", "\u{E713}")]);
+    v.extend([I::separador(), I::novo(12, "Mais opções nas Configurações do Mintaka", "\u{E713}")]);
     let hwnd = com_app(|a| a.hwnd).unwrap_or(0);
     match mostrar_menu_em(hwnd, v, ponto_do_botao(Alvo::Monitor, false)) {
         10 => { com_app(|a| a.mudar(|c| c.monitor_painel = true)); }
@@ -374,6 +428,20 @@ pub(crate) fn clique(hwnd: HWND, alvo: Alvo) {
         Alvo::AreaDeTrabalho => apertar(&[VK_LWIN, b'D' as u16]),
         Alvo::Titulo => {}
         Alvo::Monitor => abrir_monitor(hwnd),
+        Alvo::Notif => {
+            if let Some(a) = com_app(|a| a.ancora_sino()).flatten() {
+                notif_painel::alternar(a);
+                redesenhar_barra();
+            }
+        }
+        // clicar na capa ou no título também toca/pausa
+        Alvo::Musica(b) => {
+            let b = b.unwrap_or(musica::Botao::Tocar);
+            let pode = musica::agora().map(|m| match b { musica::Botao::Voltar => m.voltar, musica::Botao::Tocar => m.tocar, musica::Botao::Passar => m.passar });
+            if pode == Some(true) {
+                musica::apertar(b);
+            }
+        }
         Alvo::Tray(i) => {
             if let Some(k) = com_app(|a| a.cfg.bandeja_fixos.get(i).cloned()).flatten() {
                 bandeja::clicar_chave(&k, false);
@@ -462,8 +530,8 @@ pub(crate) fn clique_direito(hwnd: HWND, alvo: Option<Alvo>) {
             }
         }
         Some(Alvo::Orion) => {
-            let v = vec![I::novo(1, "Chamar o Orion", "\u{E720}"),
-                         I::novo(3, "Configurações do Orion", "\u{E713}"), I::novo(6, "Reiniciar o Orion", "\u{E72C}"), I::separador(),
+            let v = vec![I::novo(1, "Chamar o Mintaka", "\u{E720}"),
+                         I::novo(3, "Configurações do Mintaka", "\u{E713}"), I::novo(6, "Reiniciar o Mintaka", "\u{E72C}"), I::separador(),
                          I::marca(4, "Bolinha viva (anima mesmo quieto)", com_app(|a| a.cfg.orb_respirar).unwrap_or(true)),
                          I::novo(5, "Tirar a bolinha da barra", "\u{ED1A}")];
             match mostrar_menu(hwnd, v) {
@@ -474,6 +542,19 @@ pub(crate) fn clique_direito(hwnd: HWND, alvo: Option<Alvo>) {
                 6 => pedir_ao_orion("reiniciar"),
                 _ => {}
             }
+        }
+        Some(Alvo::Notif) => {
+            let avisos = com_app(|a| a.cfg.notif_avisos).unwrap_or(false);
+            let v = vec![I::novo(1, "Limpar todas as notificações", "\u{E74D}"), I::novo(2, "Configurações das notificações", "\u{E713}"), I::separador(),
+                         I::marca(3, "Avisos no estilo do Mintaka", avisos), I::novo(4, "Tirar o sino da barra", "\u{ED1A}")];
+            match mostrar_menu(hwnd, v) {
+                1 => notif::limpar(),
+                2 => pedir_ao_orion("barra/notificacoes"),
+                3 => { com_app(|a| a.mudar(|c| c.notif_avisos = !avisos)); }
+                4 => { com_app(|a| a.mudar(|c| c.mostrar_notificacoes = false)); }
+                _ => {}
+            }
+            redesenhar_barra();
         }
         Some(Alvo::Relogio) => {
             let (seg, data) = com_app(|a| (a.cfg.mostrar_segundos, a.cfg.mostrar_data)).unwrap_or((false, true));
@@ -547,7 +628,7 @@ pub(crate) fn clique_direito(hwnd: HWND, alvo: Option<Alvo>) {
                 I::sub("Aparência", "\u{E790}", vec![
                     I::marca(40, "Barra flutuante", c.flutuante), I::marca(41, "Efeito vidro", c.efeito_vidro),
                     I::marca(42, "Cor de destaque do Windows", c.usar_destaque_windows), I::marca(43, "Mostrar o nome das janelas", c.mostrar_rotulos),
-                    I::marca(44, "Animações", c.animacoes), I::marca(45, "Bolinha do Orion", c.orion_na_barra),
+                    I::marca(44, "Animações", c.animacoes), I::marca(45, "Bolinha do Mintaka", c.orion_na_barra),
                     I::marca(46, "Borda fininha", c.linha_topo)]),
                 I::separador(),
                 I::sub("Organizar janelas", "\u{E8A9}", vec![I::novo(50, "Cascata", "\u{E8A1}"), I::novo(51, "Lado a lado", "\u{E8A0}"),
@@ -564,9 +645,9 @@ pub(crate) fn clique_direito(hwnd: HWND, alvo: Option<Alvo>) {
             }
             v.push(I::separador());
             v.push(I::novo(55, "Todas as configurações da barra", "\u{E713}"));
-            v.push(I::novo(56, "Reiniciar o Orion", "\u{E72C}"));
+            v.push(I::novo(56, "Reiniciar o Mintaka", "\u{E72C}"));
             v.push(I::novo(2, if c.substituir_barra_windows { "Mostrar a barra do Windows" } else { "Esconder a barra do Windows" }, "\u{E737}"));
-            v.push(I::novo(3, "Fechar a barra do Orion", "\u{E8BB}").perigoso());
+            v.push(I::novo(3, "Fechar a barra do Mintaka", "\u{E8BB}").perigoso());
             let r = mostrar_menu(hwnd, v);
             match r {
                 1 => abrir("taskmgr.exe"),

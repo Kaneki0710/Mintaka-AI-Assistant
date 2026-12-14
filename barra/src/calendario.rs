@@ -357,7 +357,7 @@ impl Cal {
         let do_dia: Vec<&Evento> = self.eventos.iter().filter(|e| (e.ano, e.mes, e.dia) == self.sel).collect();
         let rodape = alt - SOMBRA - self.px(48.0);
         if do_dia.is_empty() {
-            t.texto("Nada marcado. Diga \"Orion, me lembra de...\" para marcar.", self.fonte_peq,
+            t.texto("Nada marcado. Diga \"Mintaka, me lembra de...\" para marcar.", self.fonte_peq,
                     RECT { left: l, top: y, right: r, bottom: y + self.px(20.0) }, 0, apagado, 1.0);
         } else {
             let lh = self.px(22.0);

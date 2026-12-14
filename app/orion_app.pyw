@@ -40,7 +40,7 @@ if ctypes.windll.kernel32.GetLastError() == 183:
         _DADOS.mkdir(exist_ok=True)
         _PEDIDO_CONFIG.write_text("1")
     except Exception:
-        ctypes.windll.user32.MessageBoxW(0, "O Orion já está aberto (diga \"Hey Orion\").", "Orion", 0x40)
+        ctypes.windll.user32.MessageBoxW(0, "O Mintaka já está aberto (diga \"Ei, Mintaka\").", "Mintaka", 0x40)
     sys.exit(0)
 
 
@@ -54,8 +54,8 @@ def _garantir_dependencias():
     if not faltando:
         return
     ctypes.windll.user32.MessageBoxW(
-        0, "Primeira vez abrindo o Orion: vou instalar o que ele precisa (" + ", ".join(faltando) +
-        ").\nVai abrir uma janela preta, é só esperar ela fechar.", "Orion", 0x40)
+        0, "Primeira vez abrindo o Mintaka: vou instalar o que ele precisa (" + ", ".join(faltando) +
+        ").\nVai abrir uma janela preta, é só esperar ela fechar.", "Mintaka", 0x40)
     python = Path(sys.executable)
     if python.name.lower() == "pythonw.exe" and python.with_name("python.exe").exists():
         python = python.with_name("python.exe")
@@ -150,7 +150,7 @@ def responder(comando, direto=False):
         SONS.tocar("desligar", esperar=True)
         E.sair = True
         return False
-    if re.search(r"\breinici\w*\s+(o\s+)?(orion|assistente|voce|você)\b", comando.lower()):
+    if re.search(r"\breinici\w*\s+(o\s+)?(orion|mintaka|assistente|voce|você)\b", comando.lower()):
         J.log(f"REINICIAR por: {comando}")
         estado("falando", comando, "Reiniciando. Já volto.")
         J.falar("Reiniciando. Já volto.")
@@ -551,7 +551,7 @@ class App:
         self.menu.add_command(label="Configurações", command=self.abrir_config)
         self.menu.add_command(label="Pausar escuta", command=self.alternar_pausa)
         self.menu.add_separator()
-        self.menu.add_command(label="Sair do Orion", command=lambda: setattr(E, "sair", True))
+        self.menu.add_command(label="Sair do Mintaka", command=lambda: setattr(E, "sair", True))
         self.c.bind("<Button-3>", lambda e: self.menu.tk_popup(e.x_root, e.y_root))
         self.c.bind("<Button-1>", lambda e: setattr(E, "dispensar", True))   # clicou = dispensar
 
@@ -1040,11 +1040,6 @@ class App:
     def reconstruir(self):
         """Depois de mudar tema/tamanho nas Configurações."""
         self.construir()
-        if self.bandeja:
-            try:
-                self.bandeja.icon = icone_imagem()
-            except Exception:
-                pass
 
 
 def reiniciar_orion():
@@ -1057,7 +1052,7 @@ def reiniciar_orion():
     except Exception as e:
         J.log(f"não consegui reiniciar: {e!r}")
         return False
-    J.log("reiniciando o Orion")
+    J.log("reiniciando o Mintaka")
     E.sair = True
     return True
 
@@ -1068,7 +1063,7 @@ def reiniciar_orion():
 def iniciar_bandeja():
     try:
         import pystray
-        img = icone_imagem()
+        img = icone_imagem(ctypes.windll.user32.GetSystemMetrics(49))      # tamanho do ícone da bandeja neste zoom
     except Exception:
         J.log("ícone da bandeja indisponível (pystray/pillow não instalados)")
         return None
@@ -1092,14 +1087,14 @@ def iniciar_bandeja():
             icon.stop()
 
     menu = pystray.Menu(
-        pystray.MenuItem("Falar com o Orion", chamar, default=True),
+        pystray.MenuItem("Falar com o Mintaka", chamar, default=True),
         pystray.MenuItem("Configurações", configs),
         pystray.MenuItem(lambda i: "Retomar escuta" if E.pausado else "Pausar escuta", pausar),
         pystray.Menu.SEPARATOR,
-        pystray.MenuItem("Reiniciar o Orion", reiniciar),
+        pystray.MenuItem("Reiniciar o Mintaka", reiniciar),
         pystray.MenuItem("Sair", sair),
     )
-    icone = pystray.Icon("orion", img, "Orion", menu)
+    icone = pystray.Icon("orion", img, J.CAMINHOS.NOME, menu)
     threading.Thread(target=icone.run, daemon=True).start()
     return icone
 

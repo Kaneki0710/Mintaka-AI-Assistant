@@ -4,7 +4,7 @@
 - **Velocidade da fala**: mais rápido ou mais devagar.
 - **Efeitos sonoros**: sons de abertura e fechamento, com volume próprio e botão para testar.
 
-O volume geral do Orion segue o volume do Windows (link **Volume dos aplicativos** na coluna da direita).
+O volume geral do Mintaka segue o volume do Windows (link **Volume dos aplicativos** na coluna da direita).
 
 
 [← Todas as ajudas](../README.md)

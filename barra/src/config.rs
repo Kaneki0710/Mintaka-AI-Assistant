@@ -64,6 +64,14 @@ pub struct Config {
     pub menu_pesquisa_config: bool, // a pesquisa acha configurações do Windows e do Orion
     pub menu_mostrar_recentes: bool, // apps abertos pelo Iniciar por último
     pub menu_recentes: Vec<String>,
+    pub busca_arquivos: bool,      // a pesquisa do Iniciar acha arquivos e pastas
+    pub busca_pastas: Vec<String>, // onde procurar: caminho ou "shell:Desktop"... (igual a orion_barra.PADRAO)
+    pub busca_subpastas: bool,     // entra nas subpastas
+    pub busca_niveis: u32,         // quantos níveis de subpasta (1 a 3)
+    pub busca_aprender: bool,      // o que você mais abre aparece primeiro (dados/iniciar_usos.json, só neste PC)
+    pub mostrar_notificacoes: bool, // sino com contador e menu das notificações
+    pub musica: bool,              // plugin Música: o que está tocando, com voltar, tocar/pausar e passar
+    pub notif_avisos: bool,        // avisos no tema do Orion no lugar dos do Windows (cala os dele enquanto a barra vive)
     pub mac_ampliar: bool,        // estilo Dock: os ícones do dock crescem embaixo do mouse
     pub mac_ampliacao: f32,        // quanto crescem (1.2 a 2.2)
     pub dock_ocultar: bool,
@@ -142,6 +150,14 @@ impl Default for Config {
             menu_pesquisa_config: true,
             menu_mostrar_recentes: false,
             menu_recentes: vec![],
+            busca_arquivos: true,
+            busca_pastas: ["Desktop", "Personal", "Downloads", "My Pictures", "My Music", "My Video"].iter().map(|p| format!("shell:{p}")).collect(),
+            busca_subpastas: true,
+            busca_niveis: 3,
+            busca_aprender: true,
+            mostrar_notificacoes: true,
+            notif_avisos: false,
+            musica: false,
             mac_ampliar: true,
             mac_ampliacao: 1.6,
             dock_ocultar: false,
@@ -264,6 +280,8 @@ impl App {
         }
         self.cuidar_topo();
         self.cuidar_monitores();
+        self.ligar_notificacoes();
+        musica::ligar(self.hwnd, self.tem_musica());
         monitor::ligar(self.monitor_ligado());
         if !self.dock_mostrar && !self.cfg.dock_ocultar {
             self.dock_mostrar = true;

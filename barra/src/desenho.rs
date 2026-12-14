@@ -224,6 +224,16 @@ impl App {
                         }
                     }
                 }
+                Alvo::Notif => {
+                    let f = a.hover.max(if ativo { 1.0 } else { 0.0 });
+                    if f > 0.01 {
+                        t.caixa(cx0, cy0, cx1, cy1, cantos.max(self.px(4) as f32), hover_c, f * 0.9);
+                    }
+                    self.pintar_sino(&mut t, (x0 + x1) / 2.0, af / 2.0, self.px(8) as f32, texto);
+                }
+                Alvo::Musica(qual) => {
+                    self.pintar_musica(&mut t, qual, RECT { left: x0 as i32, top: 0, right: x1 as i32, bottom: alt }, a.hover, a.press, texto, fundo);
+                }
                 Alvo::Monitor => {
                     if a.hover > 0.01 {
                         t.caixa(cx0, cy0, cx1, cy1, cantos.max(self.px(4) as f32), hover_c, a.hover * 0.9);
@@ -271,6 +281,95 @@ impl App {
         let m = self.px(4) as f32;
         let (y0, y1) = (m, af - m);
         t.caixa(x0 + 2.0, y0, x1 - 2.0, y1, (y1 - y0) / 2.0, misturar(fundo, 0xffffff, 0.10), 0.55);
+    }
+
+    /// Sino com o contador no canto: na cor de destaque se chegou algo novo, discreto se já foi visto.
+    pub(crate) fn pintar_sino(&self, t: &mut tela::Tela, cx: f32, cy: f32, canto: f32, texto: u32) {
+        let l = self.px(24);
+        let (ix, iy) = (cx.round() as i32 - l / 2, cy.round() as i32 - l / 2);
+        t.texto("\u{EA8F}", self.fonte_icones, RECT { left: ix, top: iy, right: ix + l, bottom: iy + l }, 1, texto, 1.0);
+        let (n, novas) = notif::contador();
+        if n == 0 {
+            return;
+        }
+        let s = if n > 99 { "99+".to_string() } else { n.to_string() };
+        let h = self.px(13);
+        let lw = (tela::medir(&s, self.fonte_selo).0 + self.px(6)).max(h);
+        let (bx, by) = ((cx + canto) as i32 - lw / 2, ((cy - canto) as i32 - h / 2).max(1));
+        let c = if novas { self.destaque() } else { misturar(cor(&self.cfg.cor_fundo, 0x101010), texto, 0.35) };
+        t.caixa(bx as f32, by as f32, (bx + lw) as f32, (by + h) as f32, h as f32 / 2.0, c, 1.0);
+        let (cr, cg, cb) = rgb(c);
+        let letra = if cr * 0.3 + cg * 0.59 + cb * 0.11 > 140.0 { 0x101010 } else { 0xffffff };
+        t.texto(&s, self.fonte_selo, RECT { left: bx, top: by, right: bx + lw, bottom: by + h }, 1, letra, 1.0);
+    }
+
+    /// Uma peça do widget de música: capa e título, ou um dos botões (apagado se o player não aceita).
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn pintar_musica(&self, t: &mut tela::Tela, qual: Option<musica::Botao>, r: RECT, hover: f32, press: f32, texto: u32, fundo: u32) {
+        let Some(m) = musica::agora() else { return };
+        let alt = r.bottom - r.top;
+        let cy = (r.top + r.bottom) / 2;
+        if let Some(b) = qual {
+            let (glifo, pode) = match b {
+                musica::Botao::Voltar => ("\u{E892}", m.voltar),
+                musica::Botao::Tocar => (if m.tocando { "\u{E769}" } else { "\u{E768}" }, m.tocar),
+                musica::Botao::Passar => ("\u{E893}", m.passar),
+            };
+            if pode && hover > 0.01 {
+                let l = (self.px(28).min(alt - self.px(4)) as f32 * (1.0 - 0.1 * press)) / 2.0;
+                let (cx, cy) = ((r.left + r.right) as f32 / 2.0, cy as f32);
+                t.caixa(cx - l, cy - l, cx + l, cy + l, l, misturar(fundo, texto, 0.18), hover);
+            }
+            t.texto(glifo, self.fonte_musica, r, 1, texto, if pode { 1.0 } else { 0.3 });
+            return;
+        }
+        let l = self.lado_capa(alt);
+        let x = r.left + self.px(6);
+        match &m.capa {
+            Some(c) => t.imagem_escalada(c, musica::LADO_CAPA, x as f32, (cy - l / 2) as f32, l as f32, 1.0),
+            None => {
+                t.caixa(x as f32, (cy - l / 2) as f32, (x + l) as f32, (cy - l / 2 + l) as f32, l as f32 * 0.16, misturar(fundo, texto, 0.14), 1.0);
+                t.texto("\u{E8D6}", self.fonte_musica, RECT { left: x, top: cy - l / 2, right: x + l, bottom: cy - l / 2 + l }, 1, texto, 0.8);
+            }
+        }
+        let (tx, dir) = (x + l + self.px(8), r.right - self.px(2));
+        if dir <= tx {
+            return; // dock na lateral: só a capa
+        }
+        let apagado = misturar(texto, fundo, 0.35);
+        if m.artista.is_empty() || alt < self.px(34) {
+            t.texto(&self.linha_musica(&m), self.fonte, RECT { left: tx, top: r.top, right: dir, bottom: r.bottom }, 0, texto, 1.0);
+        } else {
+            let h = tela::medir("Ag", self.fonte).1;
+            t.texto(&m.titulo, self.fonte, RECT { left: tx, top: cy - h, right: dir, bottom: cy + 1 }, 0, texto, 1.0);
+            t.texto(&m.artista, self.fonte_peq, RECT { left: tx, top: cy, right: dir, bottom: cy + h }, 0, apagado, 1.0);
+        }
+    }
+
+    fn lado_capa(&self, alt: i32) -> i32 {
+        (alt - self.px(10)).clamp(self.px(16), self.px(34))
+    }
+
+    /// Barra fina (a de cima) mostra tudo numa linha só.
+    fn linha_musica(&self, m: &musica::Tocando) -> String {
+        if m.artista.is_empty() { m.titulo.clone() } else { format!("{} · {}", m.titulo, m.artista) }
+    }
+
+    /// Peças do widget, da esquerda para a direita, com a largura de cada uma. Vazio = nada aberto (ou plugin desligado).
+    pub(crate) fn pecas_musica(&self) -> Vec<(&'static str, Alvo, i32)> {
+        let Some(m) = self.tem_musica().then(musica::agora).flatten() else { return vec![] };
+        let alt = self.altura();
+        let mut l = self.lado_capa(alt) + self.px(12);
+        if self.lado_dock() == 0 {
+            let larg = if alt < self.px(34) { tela::medir(&self.linha_musica(&m), self.fonte).0 }
+                       else { tela::medir(&m.titulo, self.fonte).0.max(tela::medir(&m.artista, self.fonte_peq).0) };
+            // no dock (centralizado) a largura é fixa: senão, ao passar a música, os botões fugiriam do mouse
+            l += if self.dock() { self.px(150) } else { larg.min(self.px(170)) } + self.px(6);
+        }
+        let b = self.px(if alt < self.px(34) { 26 } else { 30 });
+        use musica::Botao::*;
+        vec![("musica", Alvo::Musica(None), l), ("musica-voltar", Alvo::Musica(Some(Voltar)), b),
+             ("musica-tocar", Alvo::Musica(Some(Tocar)), b), ("musica-passar", Alvo::Musica(Some(Passar)), b)]
     }
 
     /// "!" amarelo no canto do ícone de rede: conectado, mas sem internet. Desenhado aqui (e não com o símbolo

@@ -24,7 +24,7 @@ plugins/
 
 ## Temas da barra
 
-O Orion já vem com temas prontos. Um plugin pode trazer outros: um tema é só dado, sem código, e aparece em **Temas da barra**.
+O Mintaka já vem com temas prontos. Um plugin pode trazer outros: um tema é só dado, sem código, e aparece em **Temas da barra**.
 
 ```json
 {
@@ -54,9 +54,9 @@ Use `configuracoes` para pôr opções da barra na aba do seu plugin:
 
 ## Comandos de voz
 
-Com `"python": "main.py"`, o plugin pode ter código com `FUNCOES`, `FERRAMENTAS`, `GRUPOS` e `SIMPLES`, do mesmo jeito que os recursos do Orion.
+Com `"python": "main.py"`, o plugin pode ter código com `FUNCOES`, `FERRAMENTAS`, `GRUPOS` e `SIMPLES`, do mesmo jeito que os recursos do Mintaka.
 
-O código roda com o mesmo acesso do Orion, então começa desligado: a pessoa liga de propósito. Ações que mexem no PC devem pedir confirmação.
+O código roda com o mesmo acesso do Mintaka, então começa desligado: a pessoa liga de propósito. Ações que mexem no PC devem pedir confirmação.
 
 ## Testar
 1. Copie a pasta para `plugins/`.

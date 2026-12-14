@@ -197,7 +197,7 @@ def _abrir(alvo):
     pasta = re.fullmatch(r"(?:minha |meus |minhas )?(?:pasta )?(?:de |dos |das |do |da )?(.+)", alvo)
     if pasta and pasta.group(1) in _PASTA and _PASTA[pasta.group(1)] in J._raizes():
         return J.abrir_arquivo(_PASTA[pasta.group(1)])
-    if re.fullmatch(r"(suas |as suas |minhas )?configurac(oes|ao) (do orion|suas)|suas configurac(oes|ao)", alvo):
+    if re.fullmatch(r"(suas |as suas |minhas )?configurac(oes|ao) (do orion|do mintaka|suas)|suas configurac(oes|ao)", alvo):
         return J.abrir_configuracoes_do_orion()
     if re.fullmatch(r"configurac(oes|ao) do (windows|pc|computador|sistema)", alvo):
         return J.abrir_configuracao("inicio")
@@ -347,7 +347,7 @@ def local(t, original=""):
     for padrao, acao in _TECLAS:
         if re.fullmatch(padrao, t):
             return J.atalho(acao)
-    if re.fullmatch(r"(suas configuracoes|as suas configuracoes|configuracoes do orion)", t):
+    if re.fullmatch(r"(suas configuracoes|as suas configuracoes|configuracoes do (orion|mintaka))", t):
         return J.abrir_configuracoes_do_orion()
     resposta = _volume(t) or _brilho(t) or _lembrete(t, original) or _listas(t, original) \
         or _criar_pasta(t, original)

@@ -9,6 +9,9 @@ impl App {
         let visivel = unsafe { IsWindowVisible(self.hwnd) != 0 };
         if cheia != self.escondida_tela_cheia || cheia == visivel {
             self.escondida_tela_cheia = cheia;
+            if cheia {
+                notif_painel::esconder_avisos();
+            }
             unsafe {
                 if cheia {
                     ShowWindow(self.hwnd, SW_HIDE);

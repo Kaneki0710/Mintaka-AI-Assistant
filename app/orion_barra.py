@@ -90,6 +90,13 @@ PADRAO = {
     "rodinha_troca_janela": False, "menu_cantos": 10, "menu_opacidade": 251, "menu_pesquisa_web": True,
     "menu_formato": "win11", "menu_buscador": "google", "menu_pesquisa_config": True, "menu_mostrar_recentes": False,
     "menu_recentes": [],
+    # pesquisa do Iniciar: arquivos e pastas (igual a Config em barra/src/config.rs)
+    "busca_arquivos": True, "busca_subpastas": True, "busca_niveis": 3, "busca_aprender": True,
+    "busca_pastas": ["shell:Desktop", "shell:Personal", "shell:Downloads", "shell:My Pictures", "shell:My Music",
+                     "shell:My Video"],
+    # sino das notificações; notif_avisos troca os avisos do Windows pelos do Orion (só liga se a pessoa quiser)
+    "mostrar_notificacoes": True, "notif_avisos": False,
+    "musica": False,             # o que está tocando (o plugin Música liga)
     "mac_ampliar": True, "mac_ampliacao": 1.6, "dock_ocultar": False, "topo_altura": 28, "topo_mostrar_app": True,
     "fonte": "JetBrains Mono",
     "dock_lado": "baixo",        # estilo Dock: "baixo", "esquerda" ou "direita"
@@ -165,7 +172,7 @@ def iniciar():
     if not EXE.exists():
         return "Não achei o programa da barra (barra/orion_barra.exe)."
     if rodando():
-        return "A barra do Orion já está aberta."
+        return "A barra do Mintaka já está aberta."
     novo = EXE.with_name("orion_barra_novo.exe")   # atualização deixada enquanto a barra estava aberta
     if novo.exists():
         try:
@@ -175,7 +182,7 @@ def iniciar():
     salvar()                                  # garante o arquivo de configuração e o atalho atual
     # --pai: se o Orion fechar (ou travar e morrer), a barra fecha sozinha e devolve a do Windows
     subprocess.Popen([str(EXE), str(ARQ), "--pai", str(os.getpid())], cwd=str(EXE.parent), creationflags=SEM_JANELA)
-    return "Barra do Orion ligada."
+    return "Barra do Mintaka ligada."
 
 
 def parar():
@@ -191,7 +198,7 @@ def parar():
         subprocess.run(["taskkill", "/IM", EXE.name, "/F"], capture_output=True, creationflags=SEM_JANELA)
         time.sleep(0.3)
     restaurar_windows()
-    return "Barra do Orion desligada. A do Windows voltou."
+    return "Barra do Mintaka desligada. A do Windows voltou."
 
 
 class _PROCESSENTRY32W(ctypes.Structure):

@@ -36,8 +36,8 @@ int WINAPI wWinMain(HINSTANCE hi, HINSTANCE hp, PWSTR cmd, int show) {
     swprintf(app, MAX_PATH, L"%ls\\app", pasta);
     swprintf(script, MAX_PATH, L"%ls\\orion_app.pyw", app);
     if (!existe(script)) {
-        MessageBoxW(NULL, L"Não achei app\\orion_app.pyw.\nO Orion.exe precisa ficar na pasta do Orion (junto da pasta app).",
-                    L"Orion", MB_ICONERROR);
+        MessageBoxW(NULL, L"Não achei app\\orion_app.pyw.\nO Orion.exe precisa ficar na pasta do Mintaka (junto da pasta app).",
+                    L"Mintaka", MB_ICONERROR);
         return 1;
     }
     int usa_py = 0;
@@ -52,7 +52,7 @@ int WINAPI wWinMain(HINSTANCE hi, HINSTANCE hp, PWSTR cmd, int show) {
         if (!procurar_em(L"C:", python) && !procurar_em(local, python) &&
             !procurar_em(L"C:\\Program Files", python) && !procurar_em(L"D:", python)) {
             MessageBoxW(NULL, L"Não achei o Python neste PC.\nInstale pelo python.org (marque \"Add python.exe to PATH\").",
-                        L"Orion", MB_ICONERROR);
+                        L"Mintaka", MB_ICONERROR);
             return 1;
         }
     }
@@ -61,7 +61,7 @@ int WINAPI wWinMain(HINSTANCE hi, HINSTANCE hp, PWSTR cmd, int show) {
     STARTUPINFOW si = { sizeof(si) };
     PROCESS_INFORMATION pi;
     if (!CreateProcessW(NULL, linha, NULL, NULL, FALSE, CREATE_NO_WINDOW, NULL, app, &si, &pi)) {
-        MessageBoxW(NULL, L"Não consegui iniciar o Python.", L"Orion", MB_ICONERROR);
+        MessageBoxW(NULL, L"Não consegui iniciar o Python.", L"Mintaka", MB_ICONERROR);
         return 1;
     }
     CloseHandle(pi.hThread);

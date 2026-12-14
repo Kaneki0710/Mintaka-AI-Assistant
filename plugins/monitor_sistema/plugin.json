@@ -3,7 +3,7 @@
   "nome": "Monitor do sistema",
   "descricao": "Mostra o uso de CPU, memória, GPU e disco na barra de cima do estilo Dock. Clique nos números para abrir o Gerenciador de Tarefas.",
   "versao": "1.0",
-  "autor": "Orion",
+  "autor": "Mintaka",
   "icone": "velocidade",
   "detalhes": "Os números aparecem do lado direito da barra de cima do estilo Dock e são atualizados a cada 2 segundos, sem pesar no PC. Disco é quanto do disco do Windows está ocupado; GPU é o mesmo número do Gerenciador de Tarefas. Desligue o plugin para esconder.",
   "barra": {"topo_monitor": ["cpu", "memoria", "gpu", "disco"]}

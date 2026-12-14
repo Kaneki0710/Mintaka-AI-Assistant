@@ -1314,11 +1314,11 @@ class BarraTitulo(tk.Canvas):
 # ============================================================
 def confirmar(pai, titulo, texto, so_ok=False, acento="#8fd3ff", sim="Sim, liberar"):
     d = tk.Toplevel(pai)
-    d.title("Orion")
+    d.title("Mintaka")
     d.configure(bg=CARTAO)
     d.resizable(False, False)
     d.transient(pai)
-    BarraTitulo(d, bg=CARTAO, titulo="Orion", minimizar=False, maximizar=False)
+    BarraTitulo(d, bg=CARTAO, titulo="Mintaka", minimizar=False, maximizar=False)
     d.grab_set()
     resultado = {"ok": False}
     tk.Label(d, text=titulo, bg=CARTAO, fg=TEXTO, font=UI.fonte(14, "bold"), anchor="w").pack(

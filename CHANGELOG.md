@@ -1,5 +1,25 @@
 # Changelog
 
+## v1.2.0 (14/12/2026)
+**O Orion agora se chama Mintaka.** É o mesmo app, com nome e ícone novos: suas chaves, memória e configurações continuam.
+
+**✨ Nome e ícone novos**
+- **Mintaka** é uma estrela do cinturão de Órion. O nome mudou no app, na barra, no Viewer, nos atalhos e na ajuda.
+- Chame com **"Ei, Mintaka"**. **"Hey Orion"** continua funcionando.
+- Ícone novo: a constelação, do violeta ao ciano. Os arquivos que abrem no Mintaka Viewer também ganharam ícone próprio.
+
+**🔎 Pesquisa do menu Iniciar**
+- Acha apps, configurações e arquivos no mesmo lugar, mesmo com erro de digitação.
+- O que você mais usa aparece primeiro.
+- Dá para escolher as pastas pesquisadas em **Barra de tarefas > Pesquisa do Iniciar**.
+
+**🔔 Notificações na barra**
+- Um sino com contador mostra as notificações do Windows.
+- Se quiser, os avisos podem sair no estilo do Mintaka, no tema da barra. Essa opção vem **desligada**.
+
+**🎵 Plugin Música**
+- Mostra na barra o que está tocando, com voltar, tocar/pausar e passar. Instale em **Plugins**; precisa da versão 1.2.
+
 ## v1.1.0 (14/12/2026)
 **🗣️ Assistente**
 - **Pedidos comuns na hora:** abrir programas, mudar o volume e outros pedidos do dia a dia são resolvidos sem esperar a IA.

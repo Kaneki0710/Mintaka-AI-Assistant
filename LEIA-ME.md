@@ -1,4 +1,4 @@
-# ORION — Operador de Rotinas e Inteligência Online
+# Mintaka (antes se chamava Orion)
 
 ## Abrir
 - Dois cliques no **Orion.exe**. Ele fica escondido ouvindo (sem janela).
@@ -7,23 +7,23 @@
   detector de voz offline (31 MB).
 
 ## Usar
-- **"Hey Orion, …"** → o orb sobe da barra de tarefas.
-- **Modo conversa:** depois da resposta dá para continuar falando sem repetir "Hey Orion".
+- **"Ei, Mintaka, …"** → o orb sobe da barra de tarefas.
+- **Modo conversa:** depois da resposta dá para continuar falando sem repetir "Ei, Mintaka".
 - **"Dispensado"** (ou "pode minimizar", ou clique no orb) → ele se esconde.
-- **"Hey Orion, desliga"** → fecha de vez.
-- Ícone do Orion perto do relógio (setinha ^) → Configurações, pausar escuta, sair.
+- **"Ei, Mintaka, desliga"** → fecha de vez.
+- Ícone do Mintaka perto do relógio (setinha ^) → Configurações, pausar escuta, sair.
 
 ## Pastas
-- `Orion.exe` — abre o Orion
+- `Orion.exe` — abre o Mintaka
 - `app/` — o programa (não precisa mexer; `config.py` tem os programas e pastas padrão)
 - `dados/` — **suas coisas**: chaves, memória, configurações, log, modelo de voz
-- `ferramentas/` — Parar Orion, modo terminal (para testar), reinstalar dependências
+- `ferramentas/` — Parar Mintaka, modo terminal (para testar), reinstalar dependências
 - `_versao_antiga/` — arquivos da versão anterior; pode apagar depois que tudo funcionar
 
 ## Programar com ele
-- "Hey Orion, cria um programa em Python na área de trabalho que pergunta o nome e dá oi"
+- "Ei, Mintaka, cria um programa em Python na área de trabalho que pergunta o nome e dá oi"
 - "…roda ele" / "…abre ele no VS Code" / "…tem um erro, conserta"
-- "Hey Orion, mostra a estrutura do projeto X"
+- "Ei, Mintaka, mostra a estrutura do projeto X"
 - Ele roda .py, .java e .js, lê a saída e os erros e corrige sozinho (até 2 tentativas).
 - Programas que pedem digitação ele abre num terminal para você.
 

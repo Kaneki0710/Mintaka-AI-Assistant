@@ -1,16 +1,20 @@
 //! Menu Iniciar do Orion: abre na hora (com animação), pesquisa enquanto você digita, fixados,
 //! todos os apps do Windows (inclusive os da Microsoft Store) com os ícones de verdade, energia,
 //! e dá para arrastar um app para a barra de tarefas para fixar.
+use crate::busca::{self, normalizar, pontuar, Consulta};
+use crate::shell::Bruto;
 use crate::tela::{self, Tela};
 use crate::{abrir, misturar, w};
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
-use std::time::Instant;
+use std::time::{Instant, SystemTime};
 use windows_sys::Win32::Foundation::*;
 use windows_sys::Win32::Graphics::Gdi::*;
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows_sys::Win32::System::Threading::{GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_BELOW_NORMAL};
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::*;
 use windows_sys::Win32::UI::Shell::*;
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
@@ -19,8 +23,9 @@ use windows_sys::Win32::UI::WindowsAndMessaging::*;
 pub struct AppItem {
     pub nome: String,
     pub caminho: String,
-    chave: String,
-    dica: String, // "" = app; senão de onde vem (ex.: Configurações do Windows)
+    chave: String, // nome normalizado (busca.rs)
+    extra: String, // outros nomes que a pesquisa também aceita
+    dica: String,  // "" = app; senão de onde vem (ex.: Configurações do Windows)
 }
 
 static APPS: Mutex<Vec<AppItem>> = Mutex::new(Vec::new());
@@ -37,84 +42,170 @@ fn guardar_icone(caminho: &str, h: isize) {
     }
 }
 
-fn sem_acento(t: &str) -> String {
-    t.to_lowercase().chars().map(|c| match c {
-        'á' | 'à' | 'â' | 'ã' | 'ä' => 'a',
-        'é' | 'è' | 'ê' | 'ë' => 'e',
-        'í' | 'ì' | 'î' | 'ï' => 'i',
-        'ó' | 'ò' | 'ô' | 'õ' | 'ö' => 'o',
-        'ú' | 'ù' | 'û' | 'ü' => 'u',
-        'ç' => 'c',
-        o => o,
-    }).collect()
-}
-
 fn item(nome: &str, caminho: &str) -> AppItem {
-    AppItem { nome: nome.to_string(), caminho: caminho.to_string(), chave: sem_acento(nome), dica: String::new() }
+    AppItem { nome: nome.to_string(), caminho: caminho.to_string(), chave: normalizar(nome), extra: String::new(), dica: String::new() }
 }
 
-fn ruim(nome: &str) -> bool {
-    let k = sem_acento(nome);
-    ["uninstall", "desinstalar", "readme", "leia-me", "help", "ajuda", "website", "documentation", "release notes", "license", "licen"]
-        .iter().any(|r| k.contains(r))
+/// O programa de um alvo "programa|argumentos".
+fn programa(alvo: &str) -> &str {
+    alvo.split('|').next().unwrap_or("")
 }
 
-fn varrer(pasta: &Path, saida: &mut Vec<AppItem>, nivel: u32) {
-    let Ok(lista) = std::fs::read_dir(pasta) else { return };
-    for e in lista.flatten() {
-        let p = e.path();
-        if p.is_dir() {
-            if nivel < 3 {
-                varrer(&p, saida, nivel + 1);
-            }
-            continue;
-        }
-        let ext = p.extension().and_then(|x| x.to_str()).unwrap_or("").to_lowercase();
-        if ext != "lnk" && ext != "url" {
-            continue;
-        }
-        let nome = p.file_stem().and_then(|x| x.to_str()).unwrap_or("").to_string();
-        if nome.is_empty() || ruim(&nome) {
-            continue;
-        }
-        saida.push(item(&nome, &p.to_string_lossy()));
+/// Desinstaladores, ajuda, manuais e sites não são apps.
+fn ruim(chave: &str, alvo: &str) -> bool {
+    let prog = programa(alvo);
+    if prog.starts_with("http") || prog.starts_with("file:") {
+        return true;
     }
+    let arq = prog.rsplit(['\\', '/']).next().unwrap_or("");
+    let ext = arq.rsplit_once('.').map(|(_, e)| e).unwrap_or("");
+    if prog.contains(":\\") && ext.is_empty() {
+        return true; // pasta
+    }
+    if ["chm", "htm", "html", "pdf", "txt", "rtf", "url", "ini", "cfg", "md", "hlp"].contains(&ext) || arq.starts_with("unins") {
+        return true;
+    }
+    let primeira = chave.split(' ').next().unwrap_or("");
+    ["uninstall", "uninstaller", "desinstalar", "desinstalador", "卸载"].contains(&primeira)
+        || chave.split(' ').any(|p| ["help", "ajuda", "readme", "website", "documentation", "documentacao", "license", "licenca", "faq", "faqs", "manual", "manuals"].contains(&p))
+        || ["leia me", "release notes", "web site", "module docs"].iter().any(|t| chave.contains(t))
 }
 
-/// Lê todos os apps e prepara os ícones (roda em segundo plano quando a barra abre).
-pub fn carregar_apps() {
-    carregar(false);
-}
-
-fn carregar(so_lista: bool) {
-    crate::sistema::iniciar_com();
-    let mut v: Vec<AppItem> = crate::shell::todos_os_apps().into_iter().filter(|(n, _)| !ruim(n)).map(|(n, c)| item(&n, &c)).collect();
-    if v.len() < 5 {
-        // sem a lista do Explorer: lê os atalhos do menu Iniciar
-        v.push(item("Configurações", "ms-settings:"));
-        for base in [std::env::var("ProgramData").ok().map(|p| PathBuf::from(p).join("Microsoft\\Windows\\Start Menu\\Programs")),
-                     std::env::var("APPDATA").ok().map(|p| PathBuf::from(p).join("Microsoft\\Windows\\Start Menu\\Programs"))]
-            .into_iter().flatten()
-        {
-            varrer(&base, &mut v, 0);
+/// Junta as listas sem repetir o mesmo programa (mesmo nome, ou mesmo .exe com os mesmos argumentos).
+/// Os nomes dos repetidos continuam valendo na pesquisa ("Notepad" acha o Bloco de Notas).
+fn juntar(listas: impl IntoIterator<Item = Bruto>) -> Vec<AppItem> {
+    let mut v: Vec<AppItem> = vec![];
+    let mut por_nome: HashMap<String, usize> = HashMap::new();
+    let mut por_alvo: HashMap<String, usize> = HashMap::new();
+    for b in listas {
+        let chave = normalizar(&b.nome);
+        if chave.is_empty() || ruim(&chave, &b.alvo) {
+            continue;
+        }
+        let junto = chave.replace(' ', "");
+        let i = por_nome.get(&junto).or_else(|| por_alvo.get(&b.alvo)).copied().unwrap_or_else(|| {
+            let mut a = item(&b.nome, &b.caminho);
+            // o nome do programa também serve: "taskmgr", "mspaint"
+            if let Some(exe) = programa(&b.alvo).rsplit('\\').next().and_then(|e| e.strip_suffix(".exe")) {
+                a.extra = normalizar(exe);
+            }
+            v.push(a);
+            v.len() - 1
+        });
+        // o arquivo do atalho pode ter outro nome (em inglês)
+        let arq = if b.caminho.contains(":\\") { Path::new(&b.caminho).file_stem().and_then(|s| s.to_str()).map(normalizar).unwrap_or_default() } else { String::new() };
+        for n in [&chave, &arq] {
+            if !n.is_empty() && *n != v[i].chave && !v[i].extra.contains(n.as_str()) {
+                v[i].extra = format!("{} {n}", v[i].extra).trim().to_string();
+            }
+        }
+        por_nome.entry(junto).or_insert(i);
+        if !b.alvo.is_empty() {
+            por_alvo.entry(b.alvo).or_insert(i);
         }
     }
     v.sort_by(|a, b| a.chave.cmp(&b.chave));
-    v.dedup_by(|a, b| a.chave == b.chave);
-    *APPS.lock().unwrap() = v.clone();
-    if so_lista {
+    v
+}
+
+/// Atalho que vale como app: programa que ainda existe ou endereço de jogo (steam://...). Atalho de documento ou pasta, não.
+fn atalho_de_programa(b: &Bruto) -> bool {
+    let prog = programa(&b.alvo);
+    prog.as_bytes().get(1) != Some(&b':')
+        || ([".exe", ".bat", ".cmd", ".msc", ".com", ".appref-ms", ".cpl"].iter().any(|e| prog.ends_with(e)) && Path::new(prog).exists())
+}
+
+/// Lê os atalhos, guardando o resultado: nas próximas vezes só lê de novo os que mudaram.
+fn ler_atalhos(lista: &[PathBuf]) -> Vec<Bruto> {
+    type Lidos = HashMap<PathBuf, (Option<SystemTime>, Option<Bruto>)>;
+    static LIDOS: Mutex<Option<Lidos>> = Mutex::new(None);
+    let mut antes = LIDOS.lock().ok().and_then(|mut g| g.take()).unwrap_or_default();
+    let mut agora = Lidos::new();
+    let mut v = vec![];
+    for p in lista {
+        let quando = std::fs::metadata(p).and_then(|m| m.modified()).ok();
+        let b = match antes.remove(p) {
+            Some((q, b)) if q == quando => b,
+            _ => crate::shell::atalho(p),
+        };
+        v.extend(b.clone());
+        agora.insert(p.clone(), (quando, b));
+    }
+    if let Ok(mut g) = LIDOS.lock() {
+        *g = Some(agora);
+    }
+    v
+}
+
+/// Os apps do Windows + atalhos das pastas do Iniciar, da área de trabalho (com as subpastas: jogos, por exemplo) e `mais`.
+fn ler_apps(mais: &[PathBuf]) -> Vec<AppItem> {
+    let pastas: Vec<PathBuf> = ["shell:Programs", "shell:Common Programs", "shell:Desktop", "shell:Common Desktop"].iter()
+        .filter_map(|p| crate::shell::caminho_real(p)).collect();
+    let mut atalhos = busca::Indice::novo(&pastas, 3).atalhos;
+    atalhos.extend_from_slice(mais);
+    juntar(crate::shell::todos_os_apps().into_iter()
+        .chain(ler_atalhos(&atalhos).into_iter().filter(atalho_de_programa)))
+}
+
+/// Lê os apps e as pastas de novo em segundo plano (quando a barra abre e, no máximo a cada 20 s, quando o menu abre):
+/// app instalado e arquivo baixado agora aparecem sem reiniciar. O menu aberto é avisado quando termina.
+pub fn atualizar_lista(op: busca::Opcoes) {
+    static OCUPADO: AtomicBool = AtomicBool::new(false);
+    static FEITO: Mutex<Option<(Instant, busca::Opcoes)>> = Mutex::new(None);
+    let recente = FEITO.lock().map(|g| g.as_ref().is_some_and(|(t, o)| *o == op && t.elapsed().as_secs() < 20)).unwrap_or(true);
+    if recente || OCUPADO.swap(true, Ordering::SeqCst) {
         return;
     }
-    // já deixa os ícones prontos (os mais usados primeiro)
-    let comuns = ["microsoft edge", "google chrome", "explorador", "configuracoes", "visual studio code", "discord", "whatsapp",
-                  "spotify", "steam", "obs studio", "calculadora", "bloco de notas", "microsoft store"];
-    let mut ordem: Vec<&AppItem> = v.iter().filter(|a| comuns.iter().any(|c| a.chave.starts_with(c))).collect();
-    ordem.extend(v.iter().filter(|a| !comuns.iter().any(|c| a.chave.starts_with(c))));
-    for a in ordem {
-        if icone_pronto(&a.caminho).is_none() {
-            guardar_icone(&a.caminho, icone_de(&a.caminho, 48));
+    std::thread::spawn(move || {
+        unsafe { SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL) };
+        crate::sistema::iniciar_com();
+        let guardar = |v: Vec<AppItem>| {
+            if let Ok(mut g) = APPS.lock() {
+                *g = v;
+            }
+            let h = busca::JANELA.load(Ordering::SeqCst);
+            if h != 0 {
+                unsafe { PostMessageW(h, WM_LISTA, 0, 0) };
+            }
+        };
+        if APPS.lock().map(|g| g.is_empty()).unwrap_or(false) {
+            guardar(ler_apps(&[])); // primeira vez: os apps já aparecem enquanto as pastas são lidas
         }
+        let mais = busca::indexar(&op);
+        let apps = ler_apps(&mais);
+        guardar(apps.clone());
+        if let Ok(mut g) = FEITO.lock() {
+            *g = Some((Instant::now(), op));
+        }
+        OCUPADO.store(false, Ordering::SeqCst);
+        // já deixa os ícones prontos (os mais usados primeiro)
+        let comuns = ["microsoft edge", "google chrome", "explorador", "configuracoes", "visual studio code", "discord", "whatsapp",
+                      "spotify", "steam", "obs studio", "calculadora", "bloco de notas", "microsoft store"];
+        let (antes, depois): (Vec<&AppItem>, Vec<&AppItem>) = apps.iter().partition(|a| comuns.iter().any(|c| a.chave.starts_with(c)));
+        for a in antes.into_iter().chain(depois) {
+            let (chave, de) = chave_icone(&a.caminho);
+            if icone_pronto(&chave).is_none() {
+                carregar_icone(&chave, &de);
+            }
+        }
+    });
+}
+
+fn carregar_icone(chave: &str, caminho: &str) {
+    guardar_icone(chave, icone_de(caminho, 48));
+}
+
+/// (nome do ícone guardado, de onde ler). Arquivos do mesmo tipo dividem um ícone; programa e atalho têm o próprio.
+fn chave_icone(caminho: &str) -> (String, String) {
+    if !caminho.contains(":\\") {
+        return (caminho.into(), caminho.into());
     }
+    if caminho.ends_with('\\') {
+        return ("tipo:pasta".into(), std::env::var("SystemRoot").unwrap_or_else(|_| "C:\\Windows".into()));
+    }
+    let ext = Path::new(caminho).extension().and_then(|e| e.to_str()).unwrap_or("").to_lowercase();
+    let proprio = ["exe", "lnk", "url", "ico", "appref-ms", "msc"].contains(&ext.as_str());
+    (if proprio { caminho.into() } else { format!("tipo:.{ext}") }, caminho.into())
 }
 
 /// Configurações do Windows e do Orion que a pesquisa do Iniciar encontra (nome, endereço, palavras extras).
@@ -154,15 +245,15 @@ const CONFIGS_WINDOWS: &[(&str, &str, &str)] = &[
 ];
 
 const CONFIGS_ORION: &[(&str, &str, &str)] = &[
-    ("Orion: configurações", "orion:config:geral", "assistente jarvis"),
-    ("Orion: voz", "orion:config:voz", "falar voz assistente"),
-    ("Orion: escuta e microfone", "orion:config:escuta", "ouvir microfone"),
-    ("Orion: aparência", "orion:config:aparencia", "bolinha legenda tema"),
-    ("Orion: integrações", "orion:config:integracoes", "spotify apps"),
-    ("Orion: pastas", "orion:config:pastas", "arquivos"),
-    ("Orion: barra de tarefas e menu Iniciar", "orion:config:barra", "taskbar dock iniciar menu estilo"),
-    ("Orion: plugins e temas", "orion:config:plugins", "loja temas"),
-    ("Orion: chaves de API", "orion:config:chaves", "groq gemini"),
+    ("Mintaka: configurações", "orion:config:geral", "orion assistente jarvis"),
+    ("Mintaka: voz", "orion:config:voz", "orion falar voz assistente"),
+    ("Mintaka: escuta e microfone", "orion:config:escuta", "orion ouvir microfone"),
+    ("Mintaka: aparência", "orion:config:aparencia", "orion bolinha legenda tema"),
+    ("Mintaka: integrações", "orion:config:integracoes", "orion spotify apps"),
+    ("Mintaka: pastas", "orion:config:pastas", "orion arquivos"),
+    ("Mintaka: barra de tarefas e menu Iniciar", "orion:config:barra", "orion taskbar dock iniciar menu estilo"),
+    ("Mintaka: plugins e temas", "orion:config:plugins", "orion loja temas"),
+    ("Mintaka: chaves de API", "orion:config:chaves", "orion groq gemini"),
 ];
 
 const ENERGIA: &[(&str, &str, &str)] = &[
@@ -173,9 +264,8 @@ const ENERGIA: &[(&str, &str, &str)] = &[
 ];
 
 fn itens_config(lista: &[(&str, &str, &str)], dica: &str) -> Vec<AppItem> {
-    // "wi-fi" também acha com "wifi"
     lista.iter().map(|(n, c, p)| AppItem { nome: n.to_string(), caminho: c.to_string(),
-                                           chave: sem_acento(&format!("{n} {p} {}", n.replace('-', ""))), dica: dica.into() }).collect()
+                                           chave: normalizar(n), extra: normalizar(p), dica: dica.into() }).collect()
 }
 
 /// Símbolo (fonte de ícones) para o que não é um app de verdade.
@@ -210,6 +300,7 @@ fn buscador(id: &str) -> (&'static str, &'static str) {
     }
 }
 
+#[derive(Clone)]
 pub struct Opcoes {
     pub fundo: u32,
     pub destaque: u32,
@@ -229,6 +320,7 @@ pub struct Opcoes {
     pub pesquisa_config: bool,
     pub mostrar_recentes: bool,
     pub recentes: Vec<String>,
+    pub busca: busca::Opcoes,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -261,6 +353,9 @@ struct Menu {
     recentes: Vec<AppItem>,
     /// o que a lista mostra agora (todos os apps, resultados da pesquisa ou a categoria escolhida)
     vis: Vec<AppItem>,
+    /// arquivos e pastas da última procura, com a pontuação (chegam da thread de fundo) e o que foi procurado
+    arqs: Vec<(i32, AppItem)>,
+    arqs_de: String,
     busca: String,
     cursor: usize,           // posição do cursor na pesquisa (em letras)
     ancora: Option<usize>,   // começo da seleção (Shift + setas, Ctrl+A)
@@ -306,6 +401,9 @@ thread_local! {
 
 const SOMBRA: i32 = 18;
 const T_ANIM: usize = 1;
+const WM_LISTA: u32 = WM_APP + 40; // a lista de apps ou o índice de arquivos mudou
+const WM_ACHOU: u32 = WM_APP + 41; // os arquivos da pesquisa chegaram
+const WM_ICONE: u32 = WM_APP + 42; // um ícone ficou pronto
 
 fn com<R>(f: impl FnOnce(&mut Menu) -> R) -> Option<R> {
     MENU.with(|m| m.try_borrow_mut().ok().and_then(|mut g| g.as_mut().map(f)))
@@ -413,6 +511,16 @@ fn resolver(lista: &[String], apps: &[AppItem]) -> Vec<AppItem> {
     v
 }
 
+/// Fixados: os guardados ou, na primeira vez, uns apps comuns que existirem.
+fn fixados_de(op: &Opcoes, apps: &[AppItem]) -> Vec<AppItem> {
+    if !op.fixados.is_empty() {
+        return resolver(&op.fixados, apps);
+    }
+    ["microsoft edge", "google chrome", "explorador de arquivos", "explorador", "configuracoes", "visual studio code", "discord",
+     "whatsapp", "spotify", "steam", "obs studio", "calculadora", "bloco de notas", "microsoft store"].iter()
+        .filter_map(|nome| apps.iter().find(|a| a.chave == *nome)).cloned().collect()
+}
+
 /// Abre o menu (ou fecha, se já estiver aberto). `ancora_x` = onde está o botão Iniciar.
 pub fn alternar(barra: &RECT, ancora_x: i32, esc: f32, op: Opcoes, glifos_face: &str) {
     if aberto() {
@@ -421,9 +529,6 @@ pub fn alternar(barra: &RECT, ancora_x: i32, esc: f32, op: Opcoes, glifos_face: 
     }
     if FECHOU.with(|f| f.borrow().map(|t| t.elapsed().as_millis() < 250).unwrap_or(false)) {
         return;
-    }
-    if APPS.lock().unwrap().is_empty() {
-        carregar(true); // ainda não deu tempo de carregar em segundo plano: só a lista, rápido
     }
     unsafe {
         let inst = GetModuleHandleW(std::ptr::null());
@@ -479,25 +584,12 @@ pub fn alternar(barra: &RECT, ancora_x: i32, esc: f32, op: Opcoes, glifos_face: 
         let q = ANTIALIASED_QUALITY as u32;
         let px = |v: f32| (v * esc) as i32;
         let apps = APPS.lock().unwrap().clone();
-        // fixados: os guardados ou, na primeira vez, uns apps comuns que existirem
-        let mut fixados: Vec<AppItem> = vec![];
-        if op.fixados.is_empty() {
-            for nome in ["microsoft edge", "google chrome", "explorador de arquivos", "explorador", "configuracoes", "visual studio code",
-                         "discord", "whatsapp", "spotify", "steam", "obs studio", "calculadora", "bloco de notas", "microsoft store"] {
-                if let Some(a) = apps.iter().find(|a| a.chave == nome) {
-                    if !fixados.iter().any(|f| f.chave == a.chave) {
-                        fixados.push(a.clone());
-                    }
-                }
-            }
-        } else {
-            fixados = resolver(&op.fixados, &apps);
-        }
+        let fixados = fixados_de(&op, &apps);
         let recentes = if op.mostrar_recentes { resolver(&op.recentes, &apps) } else { vec![] };
         let mut configs = vec![];
         if op.pesquisa_config {
             configs = itens_config(CONFIGS_WINDOWS, "Configurações do Windows");
-            configs.extend(itens_config(CONFIGS_ORION, "Configurações do Orion"));
+            configs.extend(itens_config(CONFIGS_ORION, "Configurações do Mintaka"));
         }
         let gnome = op.formato == "gnome";
         let mut m = Menu {
@@ -509,6 +601,8 @@ pub fn alternar(barra: &RECT, ancora_x: i32, esc: f32, op: Opcoes, glifos_face: 
             fixados,
             recentes,
             vis: vec![],
+            arqs: vec![],
+            arqs_de: String::new(),
             busca: String::new(),
             cursor: 0,
             ancora: None,
@@ -552,6 +646,8 @@ pub fn alternar(barra: &RECT, ancora_x: i32, esc: f32, op: Opcoes, glifos_face: 
             m.categoria = 0;
         }
         m.filtrar();
+        busca::JANELA.store(hwnd, Ordering::SeqCst);
+        atualizar_lista(m.op.busca.clone());
         MENU.with(|c| *c.borrow_mut() = Some(m));
         com(|m| m.desenhar());
         ShowWindow(hwnd, SW_SHOW);
@@ -693,6 +789,18 @@ impl Menu {
         self.cursor = self.cursor.min(self.busca.chars().count());
         self.cursor_t = Instant::now();
         self.filtrar();
+        self.pedir_arquivos();
+    }
+
+    /// Manda procurar os arquivos na thread de fundo (os apps já aparecem na hora).
+    fn pedir_arquivos(&mut self) {
+        if self.busca.trim().is_empty() {
+            self.arqs.clear();
+            self.arqs_de.clear();
+        } else if self.op.busca.arquivos {
+            let certo = self.achar_apps(&Consulta::nova(&self.busca)).1;
+            busca::pedir(&self.busca, !certo, self.hwnd, WM_ACHOU);
+        }
     }
 
     /// Move o cursor (com Shift estende a seleção).
@@ -707,31 +815,24 @@ impl Menu {
     }
 
     fn atualizar_vis(&mut self) {
-        let q = sem_acento(self.busca.trim());
-        self.vis = if !q.is_empty() {
-            // primeiro o que começa com o texto, depois o que tem uma palavra que começa, depois o que contém
-            let mut pont: Vec<(u8, usize, &AppItem)> = self.apps.iter().chain(self.configs.iter()).enumerate().filter_map(|(i, a)| {
-                let p = if a.chave.starts_with(&q) {
-                    0
-                } else if a.chave.split([' ', '-', '_', '.', ':']).any(|p| p.starts_with(&q)) {
-                    1
-                } else if a.chave.contains(&q) {
-                    2
-                } else {
-                    return None;
-                };
-                // configurações depois dos apps com a mesma pontuação
-                Some((p * 2 + !a.dica.is_empty() as u8, i, a))
-            }).collect();
-            pont.sort_by_key(|(p, i, _)| (*p, *i));
-            pont.into_iter().map(|(_, _, a)| a.clone()).collect()
+        self.vis = if !self.busca.trim().is_empty() {
+            let q = Consulta::nova(&self.busca);
+            let (mut v, _) = self.achar_apps(&q);
+            if self.arqs_de == self.busca {
+                v.extend(self.arqs.iter().map(|(p, a)| (*p, a)));
+            } else {
+                // os arquivos da letra anterior que ainda combinam ficam até os novos chegarem (WM_ACHOU)
+                v.extend(self.arqs.iter().filter_map(|(_, a)| pontuar(&q, &a.chave, "", false).map(|p| (p + busca::ARQUIVO, a))));
+            }
+            v.sort_by_key(|(p, _)| *p);
+            v.into_iter().map(|(_, a)| a.clone()).collect()
         } else {
             match self.formato() {
                 "kde" => match self.categoria {
                     0 => self.fixados.clone(),
                     2 => self.recentes.clone(),
                     3 => {
-                        let mut v = itens_config(CONFIGS_ORION, "Configurações do Orion");
+                        let mut v = itens_config(CONFIGS_ORION, "Configurações do Mintaka");
                         v.extend(itens_config(CONFIGS_WINDOWS, "Configurações do Windows"));
                         v
                     }
@@ -745,6 +846,30 @@ impl Menu {
         };
     }
 
+    /// Apps e configurações que combinam, com a pontuação. O segundo valor diz se combinou sem erro de digitação.
+    fn achar_apps(&self, q: &Consulta) -> (Vec<(i32, &AppItem)>, bool) {
+        let passar = |erro: bool| -> Vec<(i32, &AppItem)> {
+            self.apps.iter().chain(self.configs.iter())
+                // configurações depois dos apps com o mesmo acerto
+                .filter_map(|a| pontuar(q, &a.chave, &a.extra, erro).map(|p| (p + if a.dica.is_empty() { 0 } else { 3 }, a))).collect()
+        };
+        let mut v = passar(false);
+        let certo = !v.is_empty();
+        if !certo {
+            v = passar(true);
+        }
+        busca::descontar_usos(&mut v, |a| a.caminho.clone());
+        (v, certo)
+    }
+
+    /// A lista mudou por baixo (arquivos chegaram, app novo): refaz sem mexer no que está escolhido.
+    fn refazer_vis(&mut self) {
+        let escolhido = if self.sel > 0 { self.vis.get(self.sel).map(|a| a.caminho.clone()) } else { None };
+        let na_web = self.sel > 0 && self.sel >= self.vis.len();
+        self.atualizar_vis();
+        self.sel = if na_web { self.vis.len() } else { escolhido.and_then(|c| self.vis.iter().position(|a| a.caminho == c)).unwrap_or(0) };
+    }
+
     fn filtrar(&mut self) {
         self.atualizar_vis();
         self.sel = 0;
@@ -753,12 +878,12 @@ impl Menu {
     }
 
     fn icone(&mut self, caminho: &str, _tam: i32) -> isize {
-        if let Some(i) = icone_pronto(caminho) {
-            return i;
-        }
-        let i = icone_de(caminho, 48);
-        guardar_icone(caminho, i);
-        i
+        let (chave, de) = chave_icone(caminho);
+        icone_pronto(&chave).unwrap_or_else(|| {
+            // lido em segundo plano: aparece assim que ficar pronto (WM_ICONE)
+            busca::pedir_icone(&chave, &de, WM_ICONE, carregar_icone);
+            0
+        })
     }
 
     fn desenhar_icone_app(&mut self, t: &mut Tela, caminho: &str, nome: &str, x: i32, y: i32, tam: i32, alfa: f32) {
@@ -933,7 +1058,7 @@ impl Menu {
             }
             let tam = self.px(24.0);
             self.desenhar_icone_app(&mut lista, &a.caminho, &a.nome, r.left + self.px(12.0) + (hv * self.px(2.0) as f32) as i32, (r.top + r.bottom - tam) / 2, tam, 1.0);
-            let wd = if a.dica.is_empty() { 0 } else { lista.texto(&a.dica, self.fonte_peq, RECT { left: r.left, top: r.top, right: r.right - self.px(12.0), bottom: r.bottom }, 2, txt2, 1.0) + self.px(16.0) };
+            let wd = if a.dica.is_empty() || tela::medir(&a.dica, self.fonte_peq).0 > (xr - xl) * 2 / 5 { 0 } else { lista.texto(&a.dica, self.fonte_peq, RECT { left: r.left, top: r.top, right: r.right - self.px(12.0), bottom: r.bottom }, 2, txt2, 1.0) + self.px(16.0) };
             lista.texto(&a.nome, self.fonte, RECT { left: r.left + self.px(48.0), top: r.top, right: r.right - self.px(8.0) - wd, bottom: r.bottom }, 0, txt, 1.0);
             self.areas.push((Alvo::Lista(k), RECT { top: (r.top + topo).max(topo), bottom: (r.bottom + topo).min(base_lista), ..r }));
         }
@@ -1069,7 +1194,7 @@ impl Menu {
         let (fundo, ..) = self.cores();
         let m = self.px(24.0);
         let caixa = RECT { left: bx0 + m, top: by0 + m, right: bx1 - m, bottom: by0 + m + self.px(38.0) };
-        self.caixa_busca(t, caixa, self.px(6.0) as f32, "Digite para pesquisar apps, configurações e na web", true);
+        self.caixa_busca(t, caixa, self.px(6.0) as f32, "Digite para pesquisar apps, arquivos e configurações", true);
         let rodape_h = self.px(62.0);
         let mut y = caixa.bottom + self.px(22.0);
         let fundo_lista = by1 - rodape_h;
@@ -1092,7 +1217,7 @@ impl Menu {
                 y += self.px(30.0);
             }
         } else {
-            self.titulo(t, "Melhor resultado e apps", bx0 + m + self.px(8.0), y, bx1);
+            self.titulo(t, "Resultados", bx0 + m + self.px(8.0), y, bx1);
             y += self.px(30.0);
         }
         self.lista_rolavel(t, y, fundo_lista - self.px(4.0), bx0 + m, bx1 - m, None);
@@ -1151,7 +1276,7 @@ impl Menu {
             self.titulo(t, "Recentes e todos os apps", lx0 + self.px(6.0), topo, lx1);
             topo += self.px(28.0);
         } else if !self.busca.is_empty() {
-            self.titulo(t, "Melhor resultado", lx0 + self.px(6.0), topo, lx1);
+            self.titulo(t, "Resultados", lx0 + self.px(6.0), topo, lx1);
             topo += self.px(28.0);
         }
         self.lista_rolavel(t, topo, caixa.top - self.px(8.0), lx0, lx1, None);
@@ -1173,7 +1298,7 @@ impl Menu {
         let m = self.px(10.0);
         let caixa = RECT { left: bx0 + m, top: by0 + m, right: bx1 - m, bottom: by0 + self.px(58.0) - m };
         let (nome_b, _) = buscador(&self.op.buscador);
-        let dica = if self.op.pesquisa_web { format!("Pesquisar apps, configurações ou no {nome_b}") } else { "Pesquisar apps e configurações".into() };
+        let dica = if self.op.pesquisa_web { format!("Pesquisar apps, arquivos ou no {nome_b}") } else { "Pesquisar apps, arquivos e configurações".into() };
         let raio = self.px(self.op.cantos_menu.clamp(0, 12) as f32) as f32;
         self.caixa_busca(t, caixa, raio, &dica, false);
         if by1 - by0 > self.px(60.0) {
@@ -1350,7 +1475,8 @@ fn energia(hwnd: HWND) {
 
 /// Guarda o app aberto pelo Iniciar na lista de recentes (só com a opção ligada).
 fn lembrar_recente(caminho: &str) {
-    if caminho.starts_with("orion:") || !com(|m| m.op.mostrar_recentes).unwrap_or(false) {
+    let app = com(|m| m.op.mostrar_recentes && m.apps.iter().any(|a| a.caminho.eq_ignore_ascii_case(caminho))).unwrap_or(false);
+    if !app {
         return;
     }
     let c = caminho.to_string();
@@ -1383,6 +1509,9 @@ fn abrir_item(hwnd: HWND, alvo: Alvo) {
         }
         _ => {
             if let Some((_, caminho)) = dados.0 {
+                if !caminho.starts_with("orion:energia") {
+                    com(|m| busca::lembrar_uso(&m.op.busca, &caminho));
+                }
                 fechar_animado(hwnd);
                 if let Some(p) = caminho.strip_prefix("orion:config:") {
                     crate::pedir_ao_orion(p);
@@ -1483,7 +1612,7 @@ fn menu_contexto(hwnd: HWND, alvo: Alvo) {
             });
         }
         3 => {
-            let arg = w(&format!("/select,\"{caminho}\""));
+            let arg = w(&format!("/select,\"{}\"", caminho.trim_end_matches('\\')));
             unsafe { ShellExecuteW(0, w("open").as_ptr(), w("explorer.exe").as_ptr(), arg.as_ptr(), std::ptr::null(), SW_SHOWNORMAL) };
             fechar_animado(hwnd);
         }
@@ -1633,6 +1762,35 @@ unsafe fn proc_menu_dentro(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRES
             }
             0
         }
+        WM_LISTA => {
+            com(|m| {
+                if let Ok(g) = APPS.lock() {
+                    m.apps = g.clone();
+                }
+                m.fixados = fixados_de(&Opcoes { fixados: m.fixados.iter().map(|a| a.caminho.clone()).collect(), ..m.op.clone() }, &m.apps);
+                m.refazer_vis();
+                m.pedir_arquivos();
+                m.desenhar();
+            });
+            0
+        }
+        WM_ACHOU => {
+            if let Some((texto, achados)) = busca::resposta() {
+                com(|m| {
+                    if texto == m.busca {
+                        m.arqs = achados.into_iter().map(|a| (a.pontos, AppItem { dica: a.pasta, ..item(&a.nome, &a.caminho) })).collect();
+                        m.arqs_de = texto;
+                        m.refazer_vis();
+                        m.desenhar();
+                    }
+                });
+            }
+            0
+        }
+        WM_ICONE => {
+            com(|m| m.desenhar());
+            0
+        }
         WM_TIMER if wp == 2 => {
             // cursor piscando (só redesenha quando ele muda de estado)
             com(|m| m.desenhar());
@@ -1757,7 +1915,7 @@ unsafe fn proc_menu_dentro(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRES
                             m.busca.clear();
                             m.cursor = 0;
                             m.ancora = None;
-                            m.filtrar();
+                            m.mudou_busca();
                             m.desenhar();
                             true
                         }
@@ -1813,6 +1971,7 @@ unsafe fn proc_menu_dentro(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRES
             0
         }
         WM_DESTROY => {
+            busca::JANELA.store(0, Ordering::SeqCst);
             parar_animacao(hwnd);
             MENU.with(|c| {
                 let Ok(mut g) = c.try_borrow_mut() else { return };
@@ -1832,5 +1991,67 @@ unsafe fn proc_menu_dentro(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRES
             0
         }
         _ => DefWindowProcW(hwnd, msg, wp, lp),
+    }
+}
+
+#[cfg(test)]
+mod testes {
+    use super::*;
+
+    fn b(nome: &str, caminho: &str, alvo: &str) -> Bruto {
+        Bruto { nome: nome.into(), caminho: caminho.into(), alvo: alvo.into() }
+    }
+
+    #[test]
+    fn junta_sem_repetir() {
+        let v = juntar([
+            b("Bloco de Notas", "shell:AppsFolder\\Bloco", "c:\\windows\\notepad.exe|"),
+            b("Steam", "shell:AppsFolder\\Steam", "c:\\steam\\steam.exe|"),
+            b("Bloco de Notas", "C:\\Menu\\Notepad.lnk", "c:\\windows\\notepad.exe|"),
+            b("Steam", "C:\\Users\\Public\\Desktop\\Steam.lnk", "d:\\outro\\steam.exe|"),
+            b("CPUID HWMonitor", "C:\\Desktop\\CPUID HWMonitor.lnk", "c:\\hw\\hwmonitor.exe|"),
+            b("HWMonitor", "C:\\Menu\\HWMonitor.lnk", "c:\\hw\\hwmonitor.exe|"),
+            b("Firefox", "a", "c:\\ff\\firefox.exe|"),
+            b("Navegação privativa do Firefox", "b", "c:\\ff\\firefox.exe|-private-window"),
+            b("Sifu", "C:\\Desktop\\Sifu.url", "com.epicgames.launcher://apps/1"),
+            b("Display Driver Uninstaller", "c", "c:\\ddu\\display driver uninstaller.exe|"),
+            b("Samples", "c2", "c:\\sdk\\samples|"),
+            b("Uninstall ShareX", "d", "c:\\sharex\\unins000.exe|"),
+            b("Desinstalar o AIC", "e", ""),
+            b("Ajuda do WinRAR", "f", "c:\\winrar\\winrar.chm|"),
+            b("Node.js website", "g", "https://nodejs.org/"),
+        ]);
+        let nomes: Vec<&str> = v.iter().map(|a| a.nome.as_str()).collect();
+        assert_eq!(nomes, ["Bloco de Notas", "CPUID HWMonitor", "Display Driver Uninstaller", "Firefox", "Navegação privativa do Firefox", "Sifu", "Steam"]);
+        let acha = |q: &str| v.iter().find(|a| pontuar(&Consulta::nova(q), &a.chave, &a.extra, false).is_some()).map(|a| a.nome.as_str());
+        assert_eq!(acha("notepad"), Some("Bloco de Notas"));
+        assert_eq!(acha("hw monitor"), Some("CPUID HWMonitor"));
+    }
+
+    #[test]
+    fn icone_por_tipo() {
+        assert_eq!(chave_icone("D:\\a\\B.PDF").0, "tipo:.pdf");
+        assert_eq!(chave_icone("D:\\a\\fotos\\").0, "tipo:pasta");
+        assert_eq!(chave_icone("D:\\a\\x.exe").0, "D:\\a\\x.exe");
+        assert_eq!(chave_icone("shell:AppsFolder\\x").0, "shell:AppsFolder\\x");
+    }
+
+    /// cargo test --release listar_apps -- --ignored --nocapture
+    #[test]
+    #[ignore]
+    fn listar_apps() {
+        crate::sistema::iniciar_com();
+        let t = Instant::now();
+        let v = ler_apps(&[]);
+        println!("{} apps em {:?}", v.len(), t.elapsed());
+        let t = Instant::now();
+        let n = crate::shell::todos_os_apps().len();
+        println!("AppsFolder de novo: {n} em {:?}", t.elapsed());
+        let t = Instant::now();
+        ler_apps(&[]);
+        println!("tudo de novo: {:?}", t.elapsed());
+        for a in &v {
+            println!("{} [{}]", a.nome, a.extra);
+        }
     }
 }

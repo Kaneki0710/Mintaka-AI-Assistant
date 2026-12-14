@@ -4,14 +4,71 @@
 use windows::core::{Interface, PCWSTR};
 use windows::Win32::Foundation::SIZE;
 use windows::Win32::System::Com::CoTaskMemFree;
+use windows::Win32::UI::Shell::PropertiesSystem::PROPERTYKEY;
 use windows::Win32::UI::Shell::*;
 
 fn w(s: &str) -> Vec<u16> {
     s.encode_utf16().chain(std::iter::once(0)).collect()
 }
 
-/// (nome, caminho para abrir) de todos os apps do Windows.
-pub fn todos_os_apps() -> Vec<(String, String)> {
+/// Um app ou atalho como o Explorer mostra. `alvo` = "programa|argumentos" em minúsculas ("" = não dá para saber).
+#[derive(Clone)]
+pub struct Bruto {
+    pub nome: String,
+    pub caminho: String,
+    pub alvo: String,
+}
+
+const ALVO: PROPERTYKEY = PROPERTYKEY { fmtid: windows::core::GUID::from_u128(0xB9B4B3FC_2B51_4A42_B5D8_324146AFCF25), pid: 2 };
+const ARGUMENTOS: PROPERTYKEY = PROPERTYKEY { fmtid: windows::core::GUID::from_u128(0x436F2667_14E2_4FEB_B30A_146C53B5B674), pid: 100 };
+
+unsafe fn texto_com(t: windows::core::Result<windows::core::PWSTR>) -> String {
+    let Ok(p) = t else { return String::new() };
+    let s = p.to_string().unwrap_or_default();
+    CoTaskMemFree(Some(p.0 as _));
+    s
+}
+
+unsafe fn alvo_de(it: &IShellItem) -> String {
+    let Ok(i2) = it.cast::<IShellItem2>() else { return String::new() };
+    let a = texto_com(i2.GetString(&ALVO));
+    if a.is_empty() { a } else { format!("{a}|{}", texto_com(i2.GetString(&ARGUMENTOS))).to_lowercase() }
+}
+
+/// Lê um atalho (.lnk, .url): nome no idioma do Windows e para onde ele aponta.
+pub fn atalho(caminho: &std::path::Path) -> Option<Bruto> {
+    let c = caminho.to_string_lossy().to_string();
+    let nome = caminho.file_stem()?.to_string_lossy().to_string();
+    if caminho.extension().is_some_and(|e| e.eq_ignore_ascii_case("url")) {
+        let txt = String::from_utf8_lossy(&std::fs::read(caminho).ok()?).to_string();
+        let alvo = txt.lines().find_map(|l| l.trim().strip_prefix("URL=").map(|u| u.trim().to_lowercase()))?;
+        return Some(Bruto { nome, caminho: c, alvo });
+    }
+    unsafe {
+        let p = w(&c);
+        let it = SHCreateItemFromParsingName::<_, _, IShellItem>(PCWSTR(p.as_ptr()), None).ok()?;
+        let local = texto_com(it.GetDisplayName(SIGDN_NORMALDISPLAY));
+        // com as extensões à mostra no Explorer o nome vem com ".lnk"
+        let local = local.strip_suffix(".lnk").unwrap_or(&local).to_string();
+        Some(Bruto { nome: if local.is_empty() { nome } else { local }, caminho: c, alvo: alvo_de(&it) })
+    }
+}
+
+/// "shell:Desktop" vira a pasta de verdade (mesmo que ela tenha mudado de disco).
+pub fn caminho_real(p: &str) -> Option<std::path::PathBuf> {
+    if !p.starts_with("shell:") {
+        return (!p.trim().is_empty()).then(|| p.trim().into());
+    }
+    unsafe {
+        let p = w(p);
+        let it = SHCreateItemFromParsingName::<_, _, IShellItem>(PCWSTR(p.as_ptr()), None).ok()?;
+        let c = texto_com(it.GetDisplayName(SIGDN_FILESYSPATH));
+        (!c.is_empty()).then(|| c.into())
+    }
+}
+
+/// Todos os apps do Windows (a mesma lista do "Todos os apps", com os da Microsoft Store).
+pub fn todos_os_apps() -> Vec<Bruto> {
     let mut v = vec![];
     unsafe {
         let pasta = w("shell:AppsFolder");
@@ -24,14 +81,13 @@ pub fn todos_os_apps() -> Vec<(String, String)> {
                 break;
             }
             for it in itens.iter().take(n as usize).flatten() {
-                let (Ok(nome), Ok(id)) = (it.GetDisplayName(SIGDN_NORMALDISPLAY), it.GetDisplayName(SIGDN_PARENTRELATIVEPARSING)) else { continue };
-                let (ns, is) = (nome.to_string().unwrap_or_default(), id.to_string().unwrap_or_default());
-                CoTaskMemFree(Some(nome.0 as _));
-                CoTaskMemFree(Some(id.0 as _));
-                if ns.is_empty() || is.starts_with("http") {
+                let (nome, id) = (texto_com(it.GetDisplayName(SIGDN_NORMALDISPLAY)), texto_com(it.GetDisplayName(SIGDN_PARENTRELATIVEPARSING)));
+                if nome.is_empty() || id.is_empty() || id.starts_with("http") {
                     continue;
                 }
-                v.push((ns, format!("shell:AppsFolder\\{is}")));
+                // sem o alvo, o próprio endereço já diz se é manual (.chm, .pdf) ou desinstalador
+                let alvo = match alvo_de(it) { a if a.is_empty() => id.to_lowercase(), a => a };
+                v.push(Bruto { nome, caminho: format!("shell:AppsFolder\\{id}"), alvo });
             }
         }
     }

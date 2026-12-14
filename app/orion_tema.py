@@ -44,22 +44,10 @@ LINHAS = [(0, 1), (0, 2), (1, 3), (2, 5), (3, 4), (4, 5), (3, 6), (5, 7)]
 
 
 def icone_imagem(tam=64):
-    """Ícone (PIL) com a constelação, para a bandeja e a janela."""
-    from PIL import Image, ImageDraw
-    T = tema()
-    img = Image.new("RGBA", (tam, tam), (0, 0, 0, 0))
-    d = ImageDraw.Draw(img)
-    k = tam / 64
-
-    def rgba(h):
-        return tuple(int(h[i:i + 2], 16) for i in (1, 3, 5)) + (255,)
-
-    d.ellipse((2 * k, 2 * k, 62 * k, 62 * k), fill=rgba(T["painel"]), outline=rgba(T["acento"]), width=max(1, int(3 * k)))
-    pts = [(32 * k + x * 22 * k, 32 * k + y * 22 * k) for x, y, _, _ in ESTRELAS]
-    for a, b in LINHAS:
-        d.line([pts[a], pts[b]], fill=rgba(T["linha"]), width=max(1, int(2 * k)))
-    for (x, y), (_, _, t, tipo) in zip(pts, ESTRELAS):
-        cor = {"quente": T["quente"], "fria": T["fria"]}.get(tipo, T["estrela"])
-        r = (2 + t * 0.6) * k
-        d.ellipse((x - r, y - r, x + r, y + r), fill=rgba(cor))
-    return img
+    """Ícone do app (PIL) para a bandeja e a janela: o PNG pronto do tamanho pedido (os pequenos têm desenho próprio)."""
+    from pathlib import Path
+    from PIL import Image
+    pasta = Path(__file__).resolve().parent / "icone"
+    pronto = next((t for t in (16, 20, 24, 32, 40, 48, 64, 128) if t >= tam), 128)
+    img = Image.open(pasta / f"{pronto}.png").convert("RGBA")
+    return img if pronto == tam else img.resize((tam, tam), Image.LANCZOS)

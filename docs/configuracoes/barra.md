@@ -1,6 +1,6 @@
 # Barra de tarefas
 
-O Orion tem uma barra de tarefas e um menu Iniciar próprios. A página é dividida em partes:
+O Mintaka tem uma barra de tarefas e um menu Iniciar próprios. A página é dividida em partes:
 
 - **Estilo**: o estilo da barra (Windows 10, Windows 11, clássico, KDE, Dock, GNOME, Minimal), o estilo do menu Iniciar e as opções do Dock.
 - **Layout e tamanho**: posição, alinhamento, altura, ícones, cantos, barra flutuante e indicador de apps abertos.

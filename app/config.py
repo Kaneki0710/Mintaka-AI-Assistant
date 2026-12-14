@@ -5,8 +5,8 @@
 #  fica salvo em configuracoes.json e tem prioridade sobre este arquivo.
 # ============================================================
 
-NOME_ASSISTENTE = "Orion"
-SIGNIFICADO_NOME = "O.R.I.O.N. — Operador de Rotinas e Inteligência Online"
+NOME_ASSISTENTE = "Mintaka"
+SIGNIFICADO_NOME = "Assistente de voz com o nome de uma estrela do cinturão de Órion"
 SEU_NOME = ""  # ex: "Ana" — se deixar vazio, ele te chama de "senhor"
 
 # Modelos de IA, em ordem de preferência. Quando um bate o limite grátis,
@@ -192,6 +192,9 @@ def _carregar_personalizadas():
         dados = _json.loads(ARQ_PERSONALIZADAS.read_text(encoding="utf-8"))
     except Exception:
         return
+    # até a 1.1 o app se chamava Orion e esse nome ficava gravado sem a pessoa escolher: agora vale o nome novo
+    if dados.get("NOME_ASSISTENTE") == "Orion" and not dados.get("NOME_ESCOLHIDO"):
+        del dados["NOME_ASSISTENTE"]
     for k, v in dados.items():
         if k in EDITAVEIS:
             globals()[k] = v
@@ -207,6 +210,8 @@ def salvar(**valores):
         dados = _json.loads(ARQ_PERSONALIZADAS.read_text(encoding="utf-8"))
     except Exception:
         dados = {}
+    if "NOME_ASSISTENTE" in valores:
+        dados["NOME_ESCOLHIDO"] = True                # escolhido depois da troca de nome do app (ver _carregar_personalizadas)
     for k, v in valores.items():
         if k in EDITAVEIS:
             dados[k] = v

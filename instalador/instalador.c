@@ -557,6 +557,8 @@ static void instalar(void) {
         g_ocupado = 0; g_progresso = -1; g_status[0] = 0; repintar();
         return;
     }
+    swprintf(t, MAX_PATH * 2, L"%ls\\ferramentas\\Parar Orion.bat", pasta);   // agora se chama "Parar Mintaka.bat"
+    DeleteFileW(t);
     passo(60, L"Criando atalhos...");
     criar_desinstalador(pasta);
     swprintf(g_exe, MAX_PATH * 2, L"%ls\\Orion.exe", pasta);

@@ -90,8 +90,11 @@ class PaginasConfig:
         "Monitores": ("monitor", "Em quais telas a barra aparece."),
         "Animações e orb": ("velocidade", "Movimento e o orb na barra."),
         "Itens exibidos": ("olho", "O que aparece na barra."),
-        "Menu Iniciar": ("windows", "Estilo do Iniciar, pesquisa, buscador, recentes e tamanho."),
+        "Menu Iniciar": ("windows", "Estilo do Iniciar, recentes e tamanho."),
+        "Pesquisa do Iniciar": ("conversa", "O que a pesquisa acha: arquivos, configurações e web."),
+        "Pastas da pesquisa": ("pasta", "Onde o Iniciar procura apps e arquivos."),
         "Relógio": ("relogio", "Formato da hora e da data."),
+        "Notificações da barra": ("sino", "O sino da barra e os avisos novos."),
         "Comportamento": ("mao", "Tela cheia, cliques e roda do mouse."),
         "Provedores de IA": ("chaves", "Chaves grátis dos serviços que entendem e respondem."),
         "Plugins de fora da loja": ("plugins", "Instalar um plugin a partir de um arquivo."),
@@ -119,10 +122,14 @@ class PaginasConfig:
         "barra": [
             ("estilo", "Estilo", "Estilo da barra, estilo do menu Iniciar e opções do Dock.", "barra",
              ["Geral", "Estilo Dock", "Menu Iniciar"]),
+            ("pesquisa", "Pesquisa do Iniciar", "Arquivos, pastas de busca, subpastas e pesquisa na web.", "conversa",
+             ["Pesquisa do Iniciar", "Pastas da pesquisa"]),
             ("layout", "Layout e tamanho", "Posição, alinhamento, altura, ícones e cantos.", "tamanho", ["Layout"]),
             ("cores", "Cores e transparência", "Destaque, fundo, opacidade, fonte e efeito vidro.", "aparencia", ["Cores"]),
             ("itens", "Itens da barra e relógio", "O que aparece na barra e o formato da hora.", "olho",
              ["Itens exibidos", "Relógio"]),
+            ("notificacoes", "Notificações", "Sino com contador e avisos no estilo do Mintaka.", "sino",
+             ["Notificações da barra"]),
             ("monitores", "Vários monitores", "Em quais telas a barra e o dock aparecem.", "monitor", ["Monitores"]),
             ("comportamento", "Comportamento e animações", "Tela cheia, cliques, roda do mouse, animações e orb.",
              "mao", ["Comportamento", "Animações e orb"]),
@@ -160,6 +167,8 @@ class PaginasConfig:
         "barra/estilo": [("Temas da barra", "temas"), ("Layout e tamanho", "barra/layout"),
                          ("Menu Iniciar do Windows", "ms-settings:personalization-start"),
                          ("Barra de tarefas do Windows", "ms-settings:taskbar")],
+        "barra/pesquisa": [("Estilo do menu Iniciar", "barra/estilo"), ("Acesso a pastas do assistente", "pastas"),
+                           ("Pesquisa do Windows", "ms-settings:cortana-windowssearch")],
         "barra/layout": [("Vários monitores", "barra/monitores"), ("Vídeo e escala", "ms-settings:display"),
                          ("Barra de tarefas do Windows", "ms-settings:taskbar")],
         "barra/cores": [("Temas da barra", "temas"), ("Tema do assistente", "aparencia/tema"),
@@ -168,6 +177,9 @@ class PaginasConfig:
         "barra/itens": [("Plugins (monitor do sistema)", "plugins"), ("Data e hora", "ms-settings:dateandtime"),
                         ("Formato regional", "ms-settings:regionformatting"),
                         ("Ícones da bandeja do Windows", "ms-settings:taskbar")],
+        "barra/notificacoes": [("Notificações do Windows", "ms-settings:notifications"),
+                               ("Permissão para ler as notificações", "ms-settings:privacy-notifications"),
+                               ("Assistente de foco (não perturbe)", "ms-settings:quiethours")],
         "barra/monitores": [("Layout e tamanho", "barra/layout"), ("Vídeo (monitores)", "ms-settings:display"),
                             ("Barra de tarefas do Windows", "ms-settings:taskbar")],
         "barra/comportamento": [("Orb e visual", "aparencia/orb"), ("Multitarefa", "ms-settings:multitasking"),
@@ -181,11 +193,11 @@ class PaginasConfig:
         "sobre": [("Geral", "geral"), ("Sobre o PC", "ms-settings:about"),
                   ("Windows Update", "ms-settings:windowsupdate")],
     }
-    _DOCS = "https://github.com/Kaneki0710/Orion-AI-Assistant/blob/main/docs/"
-    _COMENTARIOS = ("Relatar um problema ou sugerir algo", "https://github.com/Kaneki0710/Orion-AI-Assistant/issues")
+    _DOCS = "https://github.com/Kaneki0710/Mintaka-AI-Assistant/blob/main/docs/"
+    _COMENTARIOS = ("Relatar um problema ou sugerir algo", "https://github.com/Kaneki0710/Mintaka-AI-Assistant/issues")
     _PLUGIN_DOC = ("Como fazer um plugin que mexe nesta tela", _DOCS + "plugins.md")
     AJUDA = {
-        "_busca": [("Todas as ajudas do Orion", _DOCS + "README.md"), _COMENTARIOS],
+        "_busca": [("Todas as ajudas do Mintaka", _DOCS + "README.md"), _COMENTARIOS],
         "geral": [("Como usar a página Geral", _DOCS + "configuracoes/geral.md"), _COMENTARIOS],
         "voz": [("Como usar Voz e áudio", _DOCS + "configuracoes/voz.md"), _COMENTARIOS],
         "escuta": [("Como usar Escuta e ativação", _DOCS + "configuracoes/escuta.md"), _COMENTARIOS],
@@ -200,7 +212,7 @@ class PaginasConfig:
         "plugins": [("Como usar os Plugins", _DOCS + "configuracoes/plugins.md"),
                     ("Como fazer um plugin", _DOCS + "plugins.md"), _COMENTARIOS],
         "chaves": [("Como pegar e usar as chaves", _DOCS + "configuracoes/chaves.md"), _COMENTARIOS],
-        "sobre": [("Todas as ajudas do Orion", _DOCS + "README.md"), _COMENTARIOS],
+        "sobre": [("Todas as ajudas do Mintaka", _DOCS + "README.md"), _COMENTARIOS],
     }
 
     def _esquecer(self, pagina):
@@ -213,7 +225,7 @@ class PaginasConfig:
         self.secao("Perfil")
         self.linha("pessoa", "Seu nome", "Como o assistente se dirige a você. Em branco, usa \"senhor\".",
                    lambda p: Campo(p, config.SEU_NOME, lambda v: self.salvar(SEU_NOME=v), self.acento).pack())
-        self.linha("robo", "Nome do assistente", f"Palavra de ativação: \"Hey {config.NOME_ASSISTENTE}\".",
+        self.linha("robo", "Nome do assistente", f"Palavra de ativação: \"Ei, {config.NOME_ASSISTENTE}\".",
                    lambda p: Campo(p, config.NOME_ASSISTENTE, self._mudar_nome, self.acento).pack())
         self.linha("pasta", "Cidade", "Usada para previsão do tempo e alertas de chuva.",
                    lambda p: Campo(p, config.CIDADE, lambda v: self.salvar(CIDADE=v), self.acento).pack())
@@ -441,14 +453,14 @@ class PaginasConfig:
                       f"({J.PORTEIRO.status if J.PORTEIRO else 'desligado'}). Tente daqui a pouco.",
                       so_ok=True, acento=self.acento)
             return
-        frases = ["Ei Orion, como está o clima hoje?", "Abre o VS Code e toca uma música.",
+        frases = ["Ei, Mintaka, como está o clima hoje?", "Abre o VS Code e toca uma música.",
                   "Quero ouvir as notícias de tecnologia."]
         d = tk.Toplevel(self.top)
-        d.title("Orion")
+        d.title("Mintaka")
         d.configure(bg=CARTAO)
         d.resizable(False, False)
         d.transient(self.top)
-        BarraTitulo(d, bg=CARTAO, titulo="Orion", minimizar=False, maximizar=False)
+        BarraTitulo(d, bg=CARTAO, titulo="Mintaka", minimizar=False, maximizar=False)
         d.grab_set()
         tk.Label(d, text="Cadastrar sua voz", bg=CARTAO, fg=TEXTO, font=UI.fonte(14, "bold"), anchor="w").pack(
             fill="x", padx=24, pady=(22, 8))
@@ -597,7 +609,7 @@ class PaginasConfig:
     def _secao_menu(self, b):
         """Menu Iniciar (fica na subpágina Estilo, logo abaixo do estilo da barra)."""
         self.secao("Menu Iniciar")
-        self.linha("windows", "Usar o menu Iniciar do Orion", "Pesquisa, apps fixados e lista completa. Desativado, abre o Iniciar do Windows.",
+        self.linha("windows", "Usar o menu Iniciar do Mintaka", "Apps fixados, lista completa e pesquisa. Desativado, abre o Iniciar do Windows.",
                    lambda p: Alternador(p, b["menu_ativo"], lambda v: self._barra(menu_ativo=v), self.acento).pack())
         self.linha("teclado", "Abrir com a tecla Windows", "Atalhos como Win+E e Win+D continuam funcionando.",
                    lambda p: Alternador(p, b["menu_tecla_windows"], lambda v: self._barra(menu_tecla_windows=v),
@@ -616,17 +628,6 @@ class PaginasConfig:
         self.linha("pasta", "Mostrar \"Todos os apps\"", None,
                    lambda p: Alternador(p, b["menu_mostrar_todos"], lambda v: self._barra(menu_mostrar_todos=v),
                                         self.acento).pack())
-        self.linha("conversa", "Sugerir pesquisa na web", "Exibe a opção ao final dos resultados da pesquisa.",
-                   lambda p: Alternador(p, b["menu_pesquisa_web"], lambda v: self._barra(menu_pesquisa_web=v),
-                                        self.acento).pack())
-        self.linha("conversa", "Buscador da pesquisa na web", "Onde a pesquisa abre quando você escolhe \"Pesquisar no...\".",
-                   lambda p: Lista(p, [("google", "Google"), ("bing", "Bing"), ("duckduckgo", "DuckDuckGo"),
-                                       ("brave", "Brave"), ("ecosia", "Ecosia"), ("youtube", "YouTube")],
-                                   b.get("menu_buscador", "google"), lambda v: self._barra(menu_buscador=v)).pack())
-        self.linha("windows", "Achar configurações na pesquisa", "Mostra configurações do Windows (Wi-Fi, som, tela...) "
-                   "e do Orion nos resultados.",
-                   lambda p: Alternador(p, b.get("menu_pesquisa_config", True),
-                                        lambda v: self._barra(menu_pesquisa_config=v), self.acento).pack())
         self.linha("pasta", "Mostrar apps recentes", "Os últimos apps abertos pelo menu Iniciar. Desligado, nada é guardado.",
                    lambda p: Alternador(p, b.get("menu_mostrar_recentes", False),
                                         lambda v: self._barra(menu_mostrar_recentes=v, **({} if v else {"menu_recentes": []})),
@@ -641,6 +642,67 @@ class PaginasConfig:
                                          lambda v: self._barra(menu_opacidade=round(v * 2.55)),
                                          60, 100, 5, lambda v: f"{int(v)}%").pack())
 
+    PASTAS_BUSCA = {"shell:Desktop": "Área de trabalho", "shell:Personal": "Documentos", "shell:Downloads": "Downloads",
+                    "shell:My Pictures": "Imagens", "shell:My Music": "Músicas", "shell:My Video": "Vídeos"}
+
+    def _secao_pesquisa(self, b):
+        """O que a pesquisa do Iniciar acha e em que pastas ela procura."""
+        import orion_barra as BARRA
+        self.secao("Pesquisa do Iniciar")
+        self.linha("pasta", "Achar arquivos e pastas", "Procura por qualquer parte do nome, sem ligar para acento, ordem das palavras "
+                   "ou pequenos erros. A lista fica só na memória deste PC.",
+                   lambda p: Alternador(p, b["busca_arquivos"], lambda v: self._barra(busca_arquivos=v), self.acento).pack())
+        self.linha("pasta", "Entrar nas subpastas", "Desativado, procura só nos arquivos soltos de cada pasta.",
+                   lambda p: Alternador(p, b["busca_subpastas"], lambda v: self._barra(busca_subpastas=v), self.acento).pack())
+        self.linha("tamanho", "Níveis de subpasta", "Até onde entrar: 1 olha só as subpastas diretas; 3 vai mais fundo.",
+                   lambda p: Seletor(p, [(str(n), n) for n in (1, 2, 3)], b["busca_niveis"],
+                                     lambda v: self._barra(busca_niveis=int(v)), self.acento).pack())
+        self.linha("olho", "Mostrar primeiro o que eu mais abro", "Conta o que você abre pelo Iniciar, só neste PC. "
+                   "Desativado, a contagem é apagada.",
+                   lambda p: Alternador(p, b["busca_aprender"], lambda v: self._barra(busca_aprender=v), self.acento).pack())
+        self.linha("conversa", "Sugerir pesquisa na web", "Exibe a opção ao final dos resultados da pesquisa.",
+                   lambda p: Alternador(p, b["menu_pesquisa_web"], lambda v: self._barra(menu_pesquisa_web=v),
+                                        self.acento).pack())
+        self.linha("conversa", "Buscador da pesquisa na web", "Onde a pesquisa abre quando você escolhe \"Pesquisar no...\".",
+                   lambda p: Lista(p, [("google", "Google"), ("bing", "Bing"), ("duckduckgo", "DuckDuckGo"),
+                                       ("brave", "Brave"), ("ecosia", "Ecosia"), ("youtube", "YouTube")],
+                                   b.get("menu_buscador", "google"), lambda v: self._barra(menu_buscador=v)).pack())
+        self.linha("windows", "Achar configurações na pesquisa", "Mostra configurações do Windows (Wi-Fi, som, tela...) "
+                   "e do Mintaka nos resultados.",
+                   lambda p: Alternador(p, b.get("menu_pesquisa_config", True),
+                                        lambda v: self._barra(menu_pesquisa_config=v), self.acento).pack())
+        self.secao("Pastas da pesquisa", largo=True)
+        for pasta in b["busca_pastas"]:
+            nome = self.PASTAS_BUSCA.get(pasta)
+            self.linha("pasta", nome or Path(pasta).name or pasta, "Pasta do Windows" if nome else pasta,
+                       lambda p, x=pasta: Botao(p, "Remover", lambda: self._mudar_pastas_busca(
+                           [k for k in BARRA.ler()["busca_pastas"] if k != x], "Pasta removida da pesquisa")).pack())
+        self.linha("pasta", "Adicionar pasta", "Os programas, arquivos e pastas dela aparecem na pesquisa do Iniciar.",
+                   lambda p: Botao(p, "Adicionar pasta", self._adicionar_pasta_busca, acento=self.acento, icone="\ue710").pack())
+        if any(p not in b["busca_pastas"] for p in self.PASTAS_BUSCA):
+            self.linha("pasta", "Pastas do Windows", "Coloca de volta as que foram removidas. As que você adicionou continuam.",
+                       lambda p: Botao(p, "Restaurar", lambda: self._mudar_pastas_busca(
+                           list(self.PASTAS_BUSCA) + [k for k in BARRA.ler()["busca_pastas"] if k not in self.PASTAS_BUSCA],
+                           "Pastas do Windows de volta")).pack())
+
+    def _mudar_pastas_busca(self, pastas, aviso):
+        self._barra(busca_pastas=pastas)
+        self.salvo(aviso)
+        self._esquecer("barra")
+        self.mostrar("barra/pesquisa")
+
+    def _adicionar_pasta_busca(self):
+        import orion_barra as BARRA
+        caminho = filedialog.askdirectory(parent=self.top, title="Escolha a pasta para a pesquisa do Iniciar")
+        if not caminho:
+            return
+        pasta = str(Path(caminho))
+        atuais = BARRA.ler()["busca_pastas"]
+        if pasta.lower() in (p.lower() for p in atuais):
+            self.salvo("Essa pasta já está na pesquisa")
+            return
+        self._mudar_pastas_busca(atuais + [pasta], "Pasta adicionada à pesquisa")
+
     def pagina_barra(self):
         import orion_barra as BARRA
         b = BARRA.ler()
@@ -650,7 +712,7 @@ class PaginasConfig:
             config.salvar(BARRA_ATIVA=v)
             msg = BARRA.iniciar() if v else BARRA.parar()
             self.salvo(msg)
-        self.linha("windows", "Usar a barra de tarefas do Orion", "Substitui a barra do Windows enquanto estiver ativa. "
+        self.linha("windows", "Usar a barra de tarefas do Mintaka", "Substitui a barra do Windows enquanto estiver ativa. "
                    "Ao desativar, a barra do Windows é restaurada imediatamente.",
                    lambda p: Alternador(p, getattr(config, "BARRA_ATIVA", False), ligar, self.acento).pack())
 
@@ -669,6 +731,7 @@ class PaginasConfig:
         if b.get("estilo") in BARRA.ESTILOS_DOCK or getattr(self, "_coleta", None) is not None:
             self._secao_mac(b)
         self._secao_menu(b)
+        self._secao_pesquisa(b)
         self.secao("Layout")
         self.linha("tamanho", "Posição", None, lambda p: Lista(p, [("baixo", "Embaixo"), ("cima", "Em cima")],
                                                                 b["posicao"], lambda v: self._barra(posicao=v)).pack())
@@ -779,6 +842,15 @@ class PaginasConfig:
                                         self.acento).pack())
         self.linha("conversa", "Calendário", "Clique no relógio para ver o calendário com agenda e lembretes. "
                    "Use a roda do mouse ou as setas para trocar o mês.", lambda p: None)
+        self.secao("Notificações da barra")
+        self.linha("sino", "Sino de notificações", "Mostra quantas notificações há e abre o menu com todas, separadas por app. "
+                   "O conteúdo fica só na memória deste PC.",
+                   lambda p: Alternador(p, b["mostrar_notificacoes"], lambda v: self._barra(mostrar_notificacoes=v),
+                                        self.acento).pack())
+        self.linha("aparencia", "Avisos no estilo do Mintaka", "Os avisos novos saem junto do sino, no tema da barra, e os do "
+                   "Windows param de aparecer. Muda a opção de faixas de cada app no Windows; volta ao normal ao desativar "
+                   "ou quando a barra fecha. Precisa do sino ativado.",
+                   lambda p: Alternador(p, b["notif_avisos"], lambda v: self._barra(notif_avisos=v), self.acento).pack())
         self.secao("Comportamento")
         self.linha("tamanho", "Ocultar em tela cheia", "Oculta a barra durante vídeos, jogos e apresentações em tela cheia.",
                    lambda p: Alternador(p, b["ocultar_tela_cheia"], lambda v: self._barra(ocultar_tela_cheia=v),
@@ -789,7 +861,7 @@ class PaginasConfig:
         self.linha("tamanho", "Alternar janelas com a roda do mouse", "Gire a roda sobre os apps para ir à janela seguinte ou anterior.",
                    lambda p: Alternador(p, b["rodinha_troca_janela"], lambda v: self._barra(rodinha_troca_janela=v),
                                         self.acento).pack())
-        self.linha("robo", "Reiniciar o Orion", "Encerra e abre o assistente novamente. Por voz: \"Orion, reinicia o Orion\".",
+        self.linha("robo", "Reiniciar o Mintaka", "Encerra e abre o assistente novamente. Por voz: \"Ei, Mintaka, reinicia o Mintaka\".",
                    lambda p: Botao(p, "Reiniciar", self._reiniciar_orion, acento=self.acento).pack())
 
     def _galeria(self, p, tipo, atual, ao_escolher):
@@ -830,7 +902,7 @@ class PaginasConfig:
                 return
         except Exception:
             pass
-        self.salvo("Não foi possível reiniciar por aqui. Use o ícone do Orion na bandeja.")
+        self.salvo("Não foi possível reiniciar por aqui. Use o ícone do Mintaka na bandeja.")
 
     def pagina_chaves(self):
         self.secao("Provedores de IA", largo=True)
@@ -960,7 +1032,7 @@ class PaginasConfig:
         if aba == "instalados":
             self.secao("Plugins de fora da loja", largo=True)
             self.linha("pasta", "Instalar plugin de um arquivo",
-                       "Um .zip com o plugin.json dentro. Plugins que não vêm da loja do Orion não são verificados.",
+                       "Um .zip com o plugin.json dentro. Plugins que não vêm da loja do Mintaka não são verificados.",
                        lambda par: (Botao(par, "Escolher arquivo", self._instalar_arquivo).pack(side="left", padx=(0, 8)),
                                     Botao(par, "Abrir pasta", lambda: (PL.PASTA.mkdir(exist_ok=True),
                                                                        os.startfile(str(PL.PASTA)))).pack(side="left")))
@@ -1066,7 +1138,7 @@ class PaginasConfig:
     def _instalar_arquivo(self):
         import orion_plugins as PL
         arq = filedialog.askopenfilename(parent=self.top, title="Escolha o plugin (.zip)",
-                                         filetypes=[("Plugin do Orion", "*.zip")])
+                                         filetypes=[("Plugin do Mintaka", "*.zip")])
         if not arq:
             return
         p, dados, ok, erro = PL.ler_zip(arq)
@@ -1075,8 +1147,8 @@ class PaginasConfig:
             return
         nome = p.get("nome", p["id"])
         if not ok:
-            aviso = (f"\"{nome}\" (por {p.get('autor') or 'autor desconhecido'}) não veio da loja do Orion e não foi "
-                     "verificado. Plugins de terceiros podem deixar o Orion instável, mudar suas configurações ou, "
+            aviso = (f"\"{nome}\" (por {p.get('autor') or 'autor desconhecido'}) não veio da loja do Mintaka e não foi "
+                     "verificado. Plugins de terceiros podem deixar o Mintaka instável, mudar suas configurações ou, "
                      "se tiverem código, fazer qualquer coisa no seu PC. Só instale se você confia em quem fez.")
             if p.get("python") or p.get("app"):
                 aviso += "\n\nEste plugin TEM CÓDIGO (programa ou Python). Ele vai ficar desligado até você ligar."
@@ -1109,7 +1181,7 @@ class PaginasConfig:
         cab.create_text(102, 58, text=info, anchor="nw", font=UI.fonte(9), fill=TEXTO3)
         ok = p.get("verificado")
         cab.create_text(102, 78, anchor="nw", font=UI.fonte(9), fill=self.acento if ok else "#f0b86e",
-                        text="  Verificado pelo Orion" if ok else "  De terceiro: não verificado pelo Orion")
+                        text="  Verificado pelo Mintaka" if ok else "  De terceiro: não verificado pelo Mintaka")
         corpo = []
         if p.get("descricao"):
             corpo.append(p["descricao"])
@@ -1207,12 +1279,12 @@ class PaginasConfig:
                    lambda p: Botao(p, "Abrir pasta", lambda: os.startfile(str(J.RAIZ))).pack())
         self.secao("Comandos de voz", largo=True)
         for frase, o_que in (
-                ("Hey Orion, abre o Discord", "Abre ou traz o app para a frente"),
+                ("Ei, Mintaka, abre o Discord", "Abre ou traz o app para a frente"),
                 ("Dispensado", "Oculta o orb (configurável em Escuta e ativação)"),
-                ("Hey Orion, minimiza o YouTube", "Controla janelas"),
-                ("Hey Orion, lembra que…", "Salva uma informação na memória"),
-                ("Hey Orion, libera a pasta Imagens", "Autoriza uma pasta, com confirmação"),
-                ("Hey Orion, desliga", "Encerra o assistente")):
+                ("Ei, Mintaka, minimiza o YouTube", "Controla janelas"),
+                ("Ei, Mintaka, lembra que…", "Salva uma informação na memória"),
+                ("Ei, Mintaka, libera a pasta Imagens", "Autoriza uma pasta, com confirmação"),
+                ("Ei, Mintaka, desliga", "Encerra o assistente")):
             self.linha("mic", frase, o_que, lambda p: None)
 
     # ---------- ações ----------
@@ -1304,7 +1376,7 @@ class PaginasConfig:
         self.mostrar("pastas")
 
     def _adicionar_pasta(self):
-        caminho = filedialog.askdirectory(parent=self.top, title="Escolha a pasta para liberar ao Orion")
+        caminho = filedialog.askdirectory(parent=self.top, title="Escolha a pasta para liberar ao Mintaka")
         if not caminho:
             return
         p = Path(caminho).resolve()
@@ -1314,7 +1386,7 @@ class PaginasConfig:
             return
         apelido = p.name.lower()
         if confirmar(self.top, "Liberar esta pasta?",
-                     f"O Orion vai poder procurar, abrir, ler e editar arquivos em:\n\n{p}\n\nApelido: {apelido}",
+                     f"O Mintaka vai poder procurar, abrir, ler e editar arquivos em:\n\n{p}\n\nApelido: {apelido}",
                      acento=self.acento):
             extras = J.carregar_json(J.ARQ_PASTAS, {})
             extras[apelido] = str(p)
@@ -1335,20 +1407,20 @@ class PaginasConfig:
 # ============================================================
 #  ABRIR COM O WINDOWS
 # ============================================================
-def _atalho_inicio():
-    return Path(os.environ.get("APPDATA", "")) / r"Microsoft\Windows\Start Menu\Programs\Startup\Orion.lnk"
+def _atalho_inicio(nome=J.CAMINHOS.NOME):
+    return Path(os.environ.get("APPDATA", "")) / r"Microsoft\Windows\Start Menu\Programs\Startup" / f"{nome}.lnk"
 
 
 def iniciar_com_windows_ativo():
-    return _atalho_inicio().exists()
+    return _atalho_inicio().exists() or _atalho_inicio("Orion").exists()     # "Orion": criado até a 1.1
 
 
 def definir_iniciar_com_windows(ligar):
     atalho = _atalho_inicio()
     try:
         if not ligar:
-            if atalho.exists():
-                atalho.unlink()
+            atalho.unlink(missing_ok=True)
+            _atalho_inicio("Orion").unlink(missing_ok=True)
             return True
         if J.CAMINHOS.EXE.exists():                       # o jeito novo: aponta para o Orion.exe
             alvo, args = J.CAMINHOS.EXE, ""
@@ -1360,10 +1432,13 @@ def definir_iniciar_com_windows(ligar):
                "ORION_ARGS": args, "ORION_PASTA": str(J.RAIZ)}
         cmd = ("$s=(New-Object -ComObject WScript.Shell).CreateShortcut($env:ORION_ATALHO); "
                "$s.TargetPath=$env:ORION_ALVO; $s.Arguments=$env:ORION_ARGS; "
-               "$s.WorkingDirectory=$env:ORION_PASTA; $s.Description='Orion - assistente de voz'; $s.Save()")
+               "$s.WorkingDirectory=$env:ORION_PASTA; $s.Description='Mintaka - assistente de voz'; $s.Save()")
         subprocess.run(["powershell", "-NoProfile", "-Command", cmd], env=env, timeout=20,
                        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-        return atalho.exists()
+        if not atalho.exists():
+            return False
+        _atalho_inicio("Orion").unlink(missing_ok=True)      # os dois juntos abririam o app duas vezes
+        return True
     except Exception as e:
         J.log(f"erro ao mudar 'abrir com o Windows': {e!r}")
         return False

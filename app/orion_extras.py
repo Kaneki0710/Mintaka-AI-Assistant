@@ -33,7 +33,7 @@ from pathlib import Path
 import config
 
 SEM_JANELA = getattr(subprocess, "CREATE_NO_WINDOW", 0)
-API_RELEASES = "https://api.github.com/repos/Kaneki0710/Orion-AI-Assistant/releases"
+API_RELEASES = "https://api.github.com/repos/Kaneki0710/Mintaka-AI-Assistant/releases"
 
 
 def _J():
@@ -74,7 +74,7 @@ def _gravar(nome, valor):
 
 
 def _baixar(url, timeout=12, cabecalhos=None):
-    req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 (Orion AI Assistant)", **(cabecalhos or {})})
+    req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 (Mintaka)", **(cabecalhos or {})})
     with urllib.request.urlopen(req, timeout=timeout) as r:
         return r.read()
 
@@ -952,7 +952,7 @@ def _obs_cliente(abrir=True):
     if "auth" in msg.lower() or "4009" in msg:
         raise RuntimeError("A senha do WebSocket do OBS está errada. Arrume em Configurações > Integrações.")
     raise RuntimeError("O OBS não deixou eu conectar. No OBS: Ferramentas > Configurações do servidor WebSocket > "
-                       "marque Ativar e coloque a mesma senha nas Configurações do Orion > Integrações.")
+                       "marque Ativar e coloque a mesma senha nas Configurações do Mintaka > Integrações.")
 
 
 def _achar_nome(nomes, pedido):
@@ -1165,7 +1165,7 @@ def organizar_pasta(pasta, criterio="tipo", regras=None, resto="ficar", incluir_
     if not p.is_dir():
         return f"Não achei a pasta '{pasta}'. Use procurar_pasta_no_pc para achar o caminho."
     if J.RAIZ == p or J.RAIZ in p.parents:
-        return "Por segurança não organizo a pasta do próprio Orion."
+        return "Por segurança não organizo a pasta do próprio Mintaka."
     criterio = _norm(criterio or "tipo")
     criterio = {"tipos": "tipo", "extensoes": "extensao", "mes": "data", "meses": "data", "datas": "data",
                 "anos": "ano", "nome": "letra", "letras": "letra"}.get(criterio, criterio)
@@ -1254,7 +1254,7 @@ def _instalar_atualizacao(r):
     # a versão também traz o instalador só do Viewer: esse não serve para atualizar o Orion
     asset = next((a for a in r.get("assets", []) if a["name"].lower().endswith(".exe") and "viewer" not in a["name"].lower()), None)
     if not asset:
-        return "A versão nova não tem instalador para baixar. Abra o GitHub do Orion para baixar."
+        return "A versão nova não tem instalador para baixar. Abra o GitHub do Mintaka para baixar."
     destino = Path(tempfile.gettempdir()) / asset["name"]
     try:
         dados = _baixar(asset["browser_download_url"], timeout=120)
@@ -1640,7 +1640,7 @@ def lembrar_conversa(assunto="", quando=""):
     if not achados:
         return "Não achei nenhuma conversa sobre isso."
     return "Conversas anotadas (mais recentes primeiro):\n" + "\n".join(
-        f"[{c['t'][:16].replace('T', ' ')}] você: {c['voce'][:200]} | Orion: {c['orion'][:200]}" for c in achados)
+        f"[{c['t'][:16].replace('T', ' ')}] você: {c['voce'][:200]} | Mintaka: {c['orion'][:200]}" for c in achados)
 
 
 # ============================================================
@@ -1719,7 +1719,7 @@ def _checar_versao():
     if r and _versao(r["tag_name"]) > _versao(_J().CAMINHOS.VERSAO) and est.get("versao_avisada") != r["tag_name"]:
         est["versao_avisada"] = r["tag_name"]
         _gravar("avisos.json", est)
-        return f"Saiu a versão {r['tag_name'].lstrip('v')} do Orion. Se quiser, é só dizer: atualiza o Orion."
+        return f"Saiu a versão {r['tag_name'].lstrip('v')} do Mintaka. Se quiser, é só dizer: atualiza o Mintaka."
     return None
 
 
@@ -1938,9 +1938,9 @@ FERRAMENTAS = [
         "regras": {"type": "array", "items": {"type": "object", "properties": {"padrao": _S, "destino": _S}}},
         "resto": {"type": "string", "enum": ["ficar", "tipo", "extensao", "data", "ano", "letra"]},
         "incluir_subpastas": {"type": "boolean"}}, ["pasta"]),
-    _f("verificar_atualizacao", "Vê se saiu versão nova do Orion no GitHub.", {}, []),
-    _f("atualizar_orion", "Baixa e abre o instalador da versão nova do Orion (pede confirmação).", {}, []),
-    _f("mudar_personalidade", "Muda o jeito de falar do Orion: padrao, jarvis, serio, engracado, direto ou amigavel.",
+    _f("verificar_atualizacao", "Vê se saiu versão nova do Mintaka no GitHub.", {}, []),
+    _f("atualizar_orion", "Baixa e abre o instalador da versão nova do Mintaka (pede confirmação).", {}, []),
+    _f("mudar_personalidade", "Muda o jeito de falar do Mintaka: padrao, jarvis, serio, engracado, direto ou amigavel.",
        {"estilo": _S}, ["estilo"]),
     _f("mudar_voz", "Troca a voz (antonio/masculina, francisca/feminina, thalita) e/ou a velocidade "
        "(mais rapido, mais devagar, normal).", {"voz": _S, "velocidade": _S}, []),
@@ -2019,7 +2019,7 @@ def regras_para(grupos):
 
 def comando_local(t, original=""):
     """Atalhos sem IA. t já vem normalizado."""
-    if re.fullmatch(r"(bom dia|boa tarde|boa noite)( orion)?|(me da o |me de o |o )?resumo do (meu )?dia|como (ta|esta) meu dia", t):
+    if re.fullmatch(r"(bom dia|boa tarde|boa noite)( orion| mintaka)?|(me da o |me de o |o )?resumo do (meu )?dia|como (ta|esta) meu dia", t):
         if t.startswith("boa noite") and datetime.datetime.now().hour < 18:
             return None
         return bom_dia()
@@ -2038,9 +2038,9 @@ def comando_local(t, original=""):
         return obs("parar_gravacao")
     if re.fullmatch(r"(salva|salvar|clipa|clipar) (o |esse |isso )?(replay|clip|clipe)|clipa (isso|essa)", t):
         return obs("replay_salvar")
-    if re.fullmatch(r"(tem|saiu) (alguma )?(versao nova|atualizacao)( do orion)?|verifica (se tem )?atualizac(ao|oes)", t):
+    if re.fullmatch(r"(tem|saiu) (alguma )?(versao nova|atualizacao)( do orion| do mintaka)?|verifica (se tem )?atualizac(ao|oes)", t):
         return verificar_atualizacao()
-    if re.fullmatch(r"(atualiza|atualizar|atualize) (o )?orion|(se )?atualiza", t):
+    if re.fullmatch(r"(atualiza|atualizar|atualize) (o )?(orion|mintaka)|(se )?atualiza", t):
         return atualizar_orion()
     if re.fullmatch(r"(le|ler|leia|me fala|quais sao) (as )?(minhas )?notificac(ao|oes)", t):
         return ler_notificacoes()

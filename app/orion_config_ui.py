@@ -108,7 +108,7 @@ class Configuracoes(PaginasConfig):
         if top is None:
             top = tk.Toplevel(app.root)
             UI.preparar(top)
-            top.title("Orion — Configurações")
+            top.title("Mintaka — Configurações")
             top.geometry("1280x820")
             top.minsize(900, 600)
         else:
@@ -124,7 +124,7 @@ class Configuracoes(PaginasConfig):
         except Exception:
             pass
         if getattr(top, "_barra_titulo", None) is None:
-            top._barra_titulo = BarraTitulo(top, bg=LATERAL, titulo="Orion — Configurações", altura=44)
+            top._barra_titulo = BarraTitulo(top, bg=LATERAL, titulo="Mintaka — Configurações", altura=44)
             # a busca fica fixa no meio da barra de título; ao recriar, a janela nova assume (um bind só)
             top._barra_titulo.bind("<Configure>", lambda e: getattr(top, "_posicionar_busca", lambda: None)(),
                                    add="+")

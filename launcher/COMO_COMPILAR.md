@@ -1,7 +1,7 @@
-# Orion.exe (lançador)
+# Orion.exe (lançador do Mintaka; o arquivo mantém o nome para quem já tem o app)
 
 Programa pequeno em C que acha o Python do PC e abre `app/orion_app.pyw` sem janela preta.
-Se o Orion já estiver aberto, abrir de novo mostra as Configurações.
+Se o Mintaka já estiver aberto, abrir de novo mostra as Configurações.
 
 Compilar (de qualquer sistema, usando o Zig como compilador para Windows):
 

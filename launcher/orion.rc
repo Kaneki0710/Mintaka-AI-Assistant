@@ -7,8 +7,8 @@ BEGIN
   BEGIN
     BLOCK "041604B0"
     BEGIN
-      VALUE "FileDescription", "Orion - assistente de voz"
-      VALUE "ProductName", "Orion"
+      VALUE "FileDescription", "Mintaka - assistente de voz"
+      VALUE "ProductName", "Mintaka"
       VALUE "FileVersion", "3.0"
       VALUE "ProductVersion", "3.0"
       VALUE "OriginalFilename", "Orion.exe"

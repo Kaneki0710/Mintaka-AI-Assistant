@@ -433,7 +433,7 @@ impl Painel {
             (Item::Microfone, if mic_ligado == Some(false) { "\u{EC54}" } else { "\u{E720}" }, "Microfone".into(), mic_ligado),
             (Item::Luz, "\u{E708}", "Luz noturna".into(), Some(self.est.luz)),
             (Item::Economia, "\u{EBB5}", "Economia".into(), Some(self.est.eco)),
-            (Item::Orion, "\u{E99A}", "Orion".into(), Some(true)),
+            (Item::Orion, "\u{E99A}", "Mintaka".into(), Some(true)),
             // atalhos (não ligam nada: fazem na hora)
             (Item::Captura, "\u{E722}", "Captura".into(), Some(false)),
             (Item::Projetar, "\u{E7F4}", "Projetar".into(), Some(false)),

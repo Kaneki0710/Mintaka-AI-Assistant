@@ -40,12 +40,12 @@ class Assistente:
         self.passos = ["bem_vindo"] + ([] if J._ler_chave("chave.txt") else ["chave"]) + ["visual", "sons", "pronto"]
         self.i = 0
         top = self.top = tk.Toplevel(raiz)
-        top.title("Configurar o Orion")
+        top.title("Configurar o Mintaka")
         top.configure(bg=FUNDO)
         top.resizable(False, False)
         top.attributes("-topmost", True)
         top.protocol("WM_DELETE_WINDOW", self.concluir)
-        BarraTitulo(top, bg=LATERAL, titulo="Configurar o Orion", maximizar=False)
+        BarraTitulo(top, bg=LATERAL, titulo="Configurar o Mintaka", maximizar=False)
         try:
             self._img_icone = __import__("PIL.ImageTk", fromlist=["ImageTk"]).PhotoImage(orion_tema.icone_imagem(64))
             top.iconphoto(False, self._img_icone)
@@ -146,7 +146,7 @@ class Assistente:
         self.top.destroy()
         if boas_vindas:
             nome = config.SEU_NOME or ""
-            frase = f"Tudo pronto{', ' + nome if nome else ''}. É só dizer: Hey Orion."
+            frase = f"Tudo pronto{', ' + nome if nome else ''}. É só dizer: Ei, Mintaka."
             E = getattr(self.app, "E", None)
 
             def falar():
@@ -324,10 +324,10 @@ class Assistente:
     def passo_pronto(self):
         nome = self.escolhas.get("SEU_NOME") or ""
         self._titulo(f"Tudo pronto{', ' + nome if nome else ''}", "Para começar:")
-        for icone, texto in (("mic", "Diga \"Hey Orion\" seguido do comando."),
+        for icone, texto in (("mic", "Diga \"Ei, Mintaka\" seguido do comando."),
                              ("velocidade", f"{(config.ATALHO_CHAMAR or 'ctrl+alt+o').upper()} ativa o assistente pelo teclado."),
-                             ("mao", f"\"{config.PALAVRA_DISPENSAR.capitalize()}\" oculta o assistente; \"desliga o Orion\" encerra."),
-                             ("geral", "As Configurações ficam no ícone do Orion na bandeja.")):
+                             ("mao", f"\"{config.PALAVRA_DISPENSAR.capitalize()}\" oculta o assistente; \"desliga o Mintaka\" encerra."),
+                             ("geral", "As Configurações ficam no ícone do Mintaka na bandeja.")):
             cartao = Cartao(self.corpo)
             cartao.pack(fill="x", pady=3)
             linha = tk.Frame(cartao.dentro, bg=CARTAO, padx=14, pady=10)

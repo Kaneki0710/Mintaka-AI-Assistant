@@ -192,7 +192,7 @@ def temas_barra():
         nativos = json.loads(TEMAS_ORION.read_text(encoding="utf-8"))["temas"]
     except (OSError, ValueError, KeyError):
         nativos = []
-    orion = {"id": "orion", "nome": "Orion"}
+    orion = {"id": "orion", "nome": "Mintaka"}
     achados = [(orion, t) for t in nativos]
     achados += [(p, t) for p in listar() if ativo(p) for t in p.get("temas_barra", []) if isinstance(t, dict)]
     unicos = {}
@@ -220,8 +220,8 @@ def aplicar_tema_barra(tema):
 
 # ---------- mini loja ----------
 # O catálogo fica no GitHub: loja.json + um .zip por plugin (o repositório é gerado por ferramentas/gerar_loja.py).
-LOJA_URL = "https://raw.githubusercontent.com/Kaneki0710/Orion-Plugins/main/"
-LOJA_API = "https://api.github.com/repos/Kaneki0710/Orion-Plugins/commits/main"
+LOJA_URL = "https://raw.githubusercontent.com/Kaneki0710/Mintaka-Plugins/main/"
+LOJA_API = "https://api.github.com/repos/Kaneki0710/Mintaka-Plugins/commits/main"
 CACHE_LOJA = CAMINHOS.DADOS / "loja_cache.json"
 _MAX_ZIP = 20 * 1024 * 1024
 
@@ -442,11 +442,11 @@ def ler_zip(caminho):
         with zipfile.ZipFile(io.BytesIO(dados)) as z:
             p = json.loads(z.read("plugin.json").decode("utf-8"))
     except (OSError, KeyError, ValueError, zipfile.BadZipFile):
-        return None, None, False, "Esse arquivo não é um plugin do Orion (falta o plugin.json)."
+        return None, None, False, "Esse arquivo não é um plugin do Mintaka (falta o plugin.json)."
     if not isinstance(p, dict) or not _id_valido(p.get("id")):
         return None, None, False, "O plugin.json desse arquivo não tem um id válido."
     if p["id"] in EMBUTIDOS:
-        return None, None, False, "Esse plugin agora já vem com o Orion: não precisa instalar."
+        return None, None, False, "Esse plugin agora já vem com o Mintaka: não precisa instalar."
     p.setdefault("nome", p["id"])
     sha = hashlib.sha256(dados).hexdigest()
     ok = any(c["id"] == p["id"] and str(c.get("sha256", "")).lower() == sha for c in catalogo())
@@ -475,7 +475,7 @@ def desinstalar(id_plugin):
     try:
         shutil.rmtree(pasta)
     except OSError:
-        return "Não foi possível apagar a pasta do plugin (ele está em uso?). Reinicie o Orion e tente de novo."
+        return "Não foi possível apagar a pasta do plugin (ele está em uso?). Reinicie o Mintaka e tente de novo."
     d = _estado()
     if d.pop(id_plugin, None) is not None:
         ARQ.write_text(json.dumps(d, ensure_ascii=False, indent=2), encoding="utf-8")

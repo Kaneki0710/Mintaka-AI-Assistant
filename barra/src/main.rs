@@ -7,6 +7,7 @@
 #![windows_subsystem = "windows"]
 
 mod bandeja;
+mod busca;
 mod calendario;
 mod contexto;
 mod menu;
@@ -16,6 +17,9 @@ mod sistema;
 mod monitor;
 mod perfil;
 mod monitor_painel;
+mod musica;
+mod notif;
+mod notif_painel;
 mod tela;
 mod traynotify;
 mod config;
@@ -131,6 +135,8 @@ enum Alvo {
     Setinha,
     Tray(usize), // ícone de app em segundo plano fixado direto na barra
     Titulo,      // barra de cima do estilo Dock: nome do app em foco
+    Notif,       // sino das notificações
+    Musica(Option<musica::Botao>), // plugin Música: os botões, ou None = capa e título
     Monitor,     // barra de cima do estilo Dock: uso de CPU, memória, GPU e disco
 }
 
@@ -225,6 +231,8 @@ struct App {
     titulo_app: String,
     nomes_apps: HashMap<String, String>,
     fonte_titulo: HFONT,
+    fonte_musica: HFONT,          // símbolos de tocar, pausar, voltar e passar
+    fonte_selo: HFONT,            // número do sino
     filho: Option<std::process::Child>, // a barra de cima (só no dock do estilo Dock)
     filho_vezes: u32,
     uso: monitor::Uso,            // último uso do sistema mostrado na barra de cima
@@ -267,6 +275,13 @@ impl App {
                         texto: cor(&self.cfg.cor_texto, 0xffffff), cantos: self.cfg.cantos }
     }
 
+    fn opcoes_busca(&self) -> busca::Opcoes {
+        let c = &self.cfg;
+        busca::Opcoes { arquivos: c.busca_arquivos, pastas: c.busca_pastas.clone(), aprender: c.busca_aprender,
+                        niveis: if c.busca_subpastas { c.busca_niveis.clamp(1, 3) } else { 0 },
+                        arq_usos: self.cfg_caminho.with_file_name("iniciar_usos.json") }
+    }
+
     fn opcoes_menu(&self) -> menu::Opcoes {
         menu::Opcoes { fundo: cor(&self.cfg.cor_fundo, 0x101010), destaque: self.destaque(),
                        texto: cor(&self.cfg.cor_texto, 0xffffff), largura: self.cfg.menu_largura,
@@ -276,7 +291,7 @@ impl App {
                        cantos_menu: self.cfg.menu_cantos, opacidade: self.cfg.menu_opacidade, pesquisa_web: self.cfg.menu_pesquisa_web,
                        formato: self.cfg.menu_formato.clone(), buscador: self.cfg.menu_buscador.clone(),
                        pesquisa_config: self.cfg.menu_pesquisa_config, mostrar_recentes: self.cfg.menu_mostrar_recentes,
-                       recentes: self.cfg.menu_recentes.clone() }
+                       recentes: self.cfg.menu_recentes.clone(), busca: self.opcoes_busca() }
     }
 
     fn salvar_ordem_fixados(&mut self) {
@@ -352,6 +367,14 @@ impl App {
             if self.fonte_titulo != 0 {
                 DeleteObject(self.fonte_titulo);
             }
+            if self.fonte_musica != 0 {
+                DeleteObject(self.fonte_musica);
+            }
+            self.fonte_musica = CreateFontW(-self.px(13), 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, ANTIALIASED_QUALITY as u32, 0, f.as_ptr());
+            if self.fonte_selo != 0 {
+                DeleteObject(self.fonte_selo);
+            }
+            self.fonte_selo = CreateFontW(-self.px(9), 0, 0, 0, 600, 0, 0, 0, 1, 0, 0, ANTIALIASED_QUALITY as u32, 0, nome.as_ptr());
             self.fonte_titulo = CreateFontW(-self.px(12), 0, 0, 0, 600, 0, 0, 0, 1, 0, 0, ANTIALIASED_QUALITY as u32, 0, nome.as_ptr());
             tela::limpar_textos();
         }
@@ -382,7 +405,7 @@ impl App {
             fixos.push(novo("iniciar".into(), Alvo::Iniciar, 0, String::new(), menu::aberto() && !topo(), false));
         }
         if self.cfg.orion_na_barra {
-            fixos.push(novo("orion".into(), Alvo::Orion, 0, "Orion".into(), self.orion_modo != 0, false));
+            fixos.push(novo("orion".into(), Alvo::Orion, 0, "Mintaka".into(), self.orion_modo != 0, false));
         }
         // apps: fixados (que viram o botão da janela quando o programa abre) + janelas abertas
         let mut apps: Vec<Botao> = vec![];
@@ -426,10 +449,23 @@ impl App {
             b.rc.right = lt + self.px(20);
             esquerda.push(b);
         }
+        // dock sem a barra de cima: a música e o sino ficam no fim do dock
+        let pecas = self.pecas_musica();
+        if self.dock() {
+            for (chave, alvo, l) in &pecas {
+                let mut b = novo(chave.to_string(), *alvo, 0, String::new(), false, false);
+                b.rc.right = *l;
+                esquerda.push(b);
+            }
+        }
+        let sino = self.tem_sino();
+        if sino && self.dock() {
+            esquerda.push(novo("notif".into(), Alvo::Notif, 0, String::new(), notif_painel::aberto(), false));
+        }
         let mut total = 0;
         for b in esquerda.iter_mut() {
             let larg = match b.alvo {
-                Alvo::Titulo => b.rc.right,
+                Alvo::Titulo | Alvo::Musica(_) => b.rc.right,
                 Alvo::Iniciar if topo() && self.gnome() => tela::medir("Atividades", self.fonte_titulo).0 + self.px(24),
                 Alvo::Iniciar | Alvo::Orion => larg_icone,
                 Alvo::Janela(_) if self.cfg.mostrar_rotulos => larg_rot,
@@ -454,6 +490,13 @@ impl App {
         let caixa = |chave: &str, alvo, l, r| Botao { chave: chave.into(), alvo, rc: RECT { left: l, top: 0, right: r, bottom: h }, icone: 0, rotulo: String::new(), ativo: false, aberto: false };
         if larg_area > 0 {
             direita.push(caixa("area", Alvo::AreaDeTrabalho, x, rc.right));
+        }
+        if sino && !self.dock() {
+            let l = self.px(36);
+            let mut b = caixa("notif", Alvo::Notif, x - l, x);
+            b.ativo = notif_painel::aberto();
+            direita.push(b);
+            x -= l;
         }
         if larg_relogio > 0 && topo() && self.gnome() {
             // GNOME: relógio no meio da barra de cima
@@ -497,6 +540,12 @@ impl App {
             b.ativo = bandeja::aberto();
             direita.push(b);
             x -= l;
+        }
+        if !self.dock() {
+            for (chave, alvo, l) in pecas.iter().rev() {
+                direita.push(caixa(chave, *alvo, x - l, x));
+                x -= l;
+            }
         }
         let limite = if topo() && self.gnome() && larg_relogio > 0 { (rc.right - larg_relogio) / 2 - self.px(8) } else { x - self.px(8) };
         let mut inicio = if self.cfg.alinhamento == "centro" { ((rc.right - total) / 2).max(0) } else { 0 };
@@ -580,6 +629,7 @@ impl App {
                 aproxima(&mut a.press, if self.pressionado.as_deref() == Some(b.chave.as_str()) { 1.0 } else { 0.0 }, 0.35, 0.02);
                 // dock: cresce conforme a distância do mouse (curva suave, os vizinhos crescem um pouco também)
                 let alvo_zoom = match mx {
+                    _ if matches!(b.alvo, Alvo::Musica(_)) => 1.0, // o título largo não cresce
                     Some(m) if amp > 1.0 => {
                         let d = (m as f32 - (b.rc.left + b.rc.right) as f32 / 2.0) / raio_zoom;
                         1.0 + (amp - 1.0) * (-d * d).exp()
@@ -735,6 +785,7 @@ unsafe fn wndproc_dentro(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESUL
                         // o Iniciar / painel fecharam? apaga o destaque do botão
                         let ini = a.botoes.iter().any(|b| (b.alvo == Alvo::Iniciar && b.ativo != (menu::aberto() && !topo())) || (b.alvo == Alvo::Bandeja && b.ativo != painel::aberto())
                                                          || (b.alvo == Alvo::Setinha && b.ativo != bandeja::aberto())
+                                                         || (b.alvo == Alvo::Notif && b.ativo != notif_painel::aberto())
                                                          || (b.alvo == Alvo::Relogio && b.ativo != calendario::aberto()));
                         if a.ciclo % 5 == 0 {
                             bandeja::manter_na_frente();
@@ -1084,6 +1135,10 @@ unsafe fn wndproc_dentro(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESUL
             abrir_menu_iniciar();
             0
         }
+        notif::WM_NOTIF => {
+            chegou_notificacao(hwnd);
+            0
+        }
         WM_ORION_FECHAR => {
             DestroyWindow(hwnd);
             0
@@ -1121,6 +1176,7 @@ unsafe fn wndproc_dentro(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESUL
         WM_ENDSESSION | WM_DESTROY => {
             bandeja::parar();
             painel::ao_fechar_barra();
+            notif::avisos::ao_fechar();
             com_app(|a| {
                 if let Some(mut f) = a.filho.take() {
                     dock::fechar_filho(&mut f);
@@ -1147,7 +1203,15 @@ fn main() {
     unsafe {
         SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
         let args: Vec<String> = std::env::args().collect();
+        // avisos do Windows de volta ao normal: o vigia (espera a barra acabar) e o RunOnce (faltou luz)
+        if let Some(i) = args.iter().position(|a| a == "--vigia-avisos") {
+            return notif::avisos::vigiar(args.get(i + 1).and_then(|p| p.parse().ok()).unwrap_or(0));
+        }
+        if args.iter().any(|a| a == "--devolver-avisos") {
+            return notif::avisos::desfazer();
+        }
         TOPO.store(args.iter().any(|a| a == "--topo"), Ordering::SeqCst);
+        notif::avisos::DONO.store(!topo() && (!args.iter().any(|a| a == "--tela") || notif::avisos::testando()) && !notif::exemplo(), Ordering::SeqCst);
         if let Some(r) = ler_tela(&args) {
             let _ = TELA_EXTRA.set(r);
         }
@@ -1160,6 +1224,7 @@ fn main() {
         }
         // --restaurar: só devolve a barra do Windows (o Orion usa se algo der errado)
         if args.iter().any(|a| a == "--restaurar") {
+            notif::avisos::desfazer();
             let cfg = args.iter().skip(1).find(|a| !a.starts_with("--")).map(PathBuf::from)
                 .unwrap_or_else(|| std::env::current_exe().unwrap_or_default().with_file_name("barra.json"));
             let arq = cfg.with_file_name("barra_windows_antes.txt");
@@ -1211,7 +1276,7 @@ fn main() {
         let hwnd = CreateWindowExW(
             WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_LAYERED | WS_EX_NOACTIVATE,
             classe.as_ptr(),
-            w("Barra do Orion").as_ptr(),
+            w("Barra do Mintaka").as_ptr(),
             WS_POPUP,
             0, 0, 100, 40, 0, 0, inst, std::ptr::null(),
         );
@@ -1273,6 +1338,8 @@ fn main() {
             titulo_app: String::new(),
             nomes_apps: HashMap::new(),
             fonte_titulo: 0,
+            fonte_selo: 0,
+            fonte_musica: 0,
             filho: None,
             filho_vezes: 0,
             uso: monitor::Uso::default(),
@@ -1280,15 +1347,22 @@ fn main() {
         };
         sistema::iniciar_com();
         BARRA_HWND.store(hwnd, Ordering::SeqCst);
-        // lista de apps do Iniciar em segundo plano (abre na hora quando você clicar)
-        std::thread::spawn(menu::carregar_apps);
         app.ler_config();
+        // apps e arquivos do Iniciar em segundo plano (a barra de cima e as dos outros monitores deixam para quando abrir)
+        if !topo() && !extra() {
+            menu::atualizar_lista(app.opcoes_busca());
+        }
         app.vol = sistema::volume().unwrap_or((0.0, false));
         app.rede = sistema::rede();
         app.bat = sistema::bateria();
         if !extra() {
             atualizar_gancho(app.cfg.menu_ativo && app.cfg.menu_tecla_windows);
         }
+        if notif::avisos::DONO.load(Ordering::SeqCst) && !app.cfg.notif_avisos {
+            notif::avisos::desfazer(); // sobrou algo de uma queda
+        }
+        app.ligar_notificacoes();
+        musica::ligar(hwnd, app.tem_musica());
         let setinha = app.cfg.mostrar_setinha && !extra();
         if app.cfg_mtime.is_none() {
             app.salvar_config(); // primeira vez: cria o arquivo com o padrão, para dar para editar

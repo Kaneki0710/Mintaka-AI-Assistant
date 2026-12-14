@@ -15,8 +15,9 @@ pasta principal para dados/ e guarda os arquivos velhos em _versao_antiga/.
 import shutil
 from pathlib import Path
 
-VERSAO = "1.1.0"   # muda a cada lançamento (o instalador usa o mesmo número)
-REPOSITORIO = "https://github.com/Kaneki0710/Orion-AI-Assistant"   # código aberto do Orion
+NOME = "Mintaka"   # nome do app que a pessoa vê (o Viewer e o instalador usam instalador/nomes.h)
+VERSAO = "1.2.0"   # muda a cada lançamento (o instalador usa o mesmo número)
+REPOSITORIO = "https://github.com/Kaneki0710/Mintaka-AI-Assistant"   # código aberto do Mintaka
 
 APP = Path(__file__).resolve().parent
 RAIZ = APP.parent

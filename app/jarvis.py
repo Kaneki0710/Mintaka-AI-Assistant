@@ -344,7 +344,7 @@ def prompt_sistema(grupos=None):
     fatos = "; ".join(memoria) or "(nada)"
     partes = [
         f'Você é {config.NOME_ASSISTENTE}, assistente de voz (estilo Jarvis) no PC Windows do usuário; chame-o de '
-        f'"{config.SEU_NOME or "senhor"}". Você é o Orion AI Assistant {CAMINHOS.VERSAO}, código aberto no GitHub '
+        f'"{config.SEU_NOME or "senhor"}". Seu app é o {CAMINHOS.NOME} {CAMINHOS.VERSAO} (antes se chamava Orion), código aberto no GitHub '
         f'(para o link use repositorio_do_orion).',
         f"Fale pt-BR, curto (1-2 frases), sem markdown/emojis: vira voz. {EXTRAS.texto_personalidade()} Agora: {agora}.",
         f"Memória do usuário: {fatos}",
@@ -486,7 +486,7 @@ def repositorio_do_orion(abrir=False):
     if abrir:
         webbrowser.open(url)
         return "Abri o meu repositório no GitHub."
-    return ("Meu código fica no GitHub: Kaneki0710 barra Orion AI Assistant."
+    return ("Meu código fica no GitHub: Kaneki0710 barra Mintaka AI Assistant."
             + (" Copiei o link, é só colar." if copiado else ""))
 
 
@@ -906,7 +906,7 @@ def _mover_hwnd(hwnd, titulo, destino="proximo"):
         if not ok:
             log(f"não consegui mover '{titulo}' para o monitor {nome}")
             return (f"Não consegui mover a janela '{titulo[:40]}'. Se esse programa estiver aberto como administrador, "
-                    "o Windows não deixa o Orion mexer nele.")
+                    "o Windows não deixa o Mintaka mexer nele.")
         print(f"   🖥️ {titulo} -> monitor {nome}")
         return f"Pronto, mandei para o monitor {nome}."
     finally:
@@ -939,11 +939,11 @@ def desligar_pc(acao="desligar", confirmado=False):
     PENDENTE_PC.clear()
     log(f"PC: {acao} confirmado pelo usuário")
     if acao == "desligar":
-        sp.run(["shutdown", "/s", "/t", "30", "/c", "Orion: desligando em 30 segundos."], creationflags=sem_janela,
+        sp.run(["shutdown", "/s", "/t", "30", "/c", "Mintaka: desligando em 30 segundos."], creationflags=sem_janela,
                timeout=15)
         return "Desligando em 30 segundos. Se mudar de ideia, diga: cancela o desligamento."
     if acao == "reiniciar":
-        sp.run(["shutdown", "/r", "/t", "30", "/c", "Orion: reiniciando em 30 segundos."], creationflags=sem_janela,
+        sp.run(["shutdown", "/r", "/t", "30", "/c", "Mintaka: reiniciando em 30 segundos."], creationflags=sem_janela,
                timeout=15)
         return "Reiniciando em 30 segundos. Se mudar de ideia, diga: cancela o desligamento."
     # suspender: espera 5 s para dar tempo de ele terminar de falar
@@ -1842,7 +1842,7 @@ def executar_codigo(caminho, entrada="", janela=False):
         bat = Path(tempfile.gettempdir()) / f"orion_rodar_{p.stem}.bat"
         linhas_bat = [
             "@echo off", "chcp 65001 >nul", f"title {p.name}", f'cd /d "{p.parent}"',
-            f"echo  Rodando {p.name}  (aberto pelo Orion)", "echo ----------------------------------------", "echo.",
+            f"echo  Rodando {p.name}  (aberto pelo Mintaka)", "echo ----------------------------------------", "echo.",
             subprocess.list2cmdline(cmd), "echo.", "echo ----------------------------------------",
             "echo  O programa terminou. Aperte qualquer tecla para fechar.", "pause >nul",
         ]
@@ -1912,7 +1912,7 @@ def criar_pasta(caminho):
     except PermissionError as e:
         return str(e)
     if RAIZ in p.parents:
-        return "Não crio pastas dentro do próprio Orion."
+        return "Não crio pastas dentro do próprio Mintaka."
     p.mkdir(parents=True, exist_ok=True)
     return f"Pasta criada: {p}"
 
@@ -1931,7 +1931,7 @@ def escrever_arquivo(caminho, conteudo, modo="criar"):
     except PermissionError as e:
         return str(e)
     if p.suffix.lower() in EXECUTAVEIS or RAIZ in p.parents:
-        return "Por segurança não escrevo nesse tipo de arquivo nem na pasta do próprio Orion."
+        return "Por segurança não escrevo nesse tipo de arquivo nem na pasta do próprio Mintaka."
     p.parent.mkdir(parents=True, exist_ok=True)
     if modo == "acrescentar":
         _backup(p)
@@ -1952,7 +1952,7 @@ def editar_arquivo(caminho, trecho_antigo, trecho_novo, todas=False):
     except PermissionError as e:
         return str(e)
     if RAIZ in p.parents:
-        return "Por segurança não edito a pasta do próprio Orion."
+        return "Por segurança não edito a pasta do próprio Mintaka."
     if not p.is_file():
         return f"Arquivo não existe: {p}"
     if p.suffix.lower() in EXECUTAVEIS:
@@ -2061,7 +2061,7 @@ ARQ_MOVIDOS = DADOS / "ultima_acao_arquivos.json"
 def _protegido(p):
     """Motivo para não mexer nesse caminho (ou None)."""
     if RAIZ == p or RAIZ in p.parents or DADOS in p.parents:
-        return "Por segurança não mexo na pasta do próprio Orion."
+        return "Por segurança não mexo na pasta do próprio Mintaka."
     if any(p == r for r in _raizes().values()):
         return "Essa é uma das pastas liberadas inteira; por segurança não movo nem apago ela."
     if p == Path(p.anchor):
@@ -2089,7 +2089,7 @@ def _transferir(origem, destino, copiar=False, sobrescrever=False):
     if motivo:
         return motivo
     if RAIZ == d or RAIZ in d.parents:
-        return "Por segurança não coloco nada dentro da pasta do próprio Orion."
+        return "Por segurança não coloco nada dentro da pasta do próprio Mintaka."
     if d == o:
         return "A origem e o destino são o mesmo lugar."
     if o.is_dir() and (d == o or o in d.parents):
@@ -2289,7 +2289,7 @@ FERRAMENTAS = [
        "Um por chamada: para dois programas, chame duas vezes.",
        {"nome": {"type": "string"}}, ["nome"]),
     _f("abrir_site", "Abre um site no navegador.", {"url": {"type": "string"}}, ["url"]),
-    _f("repositorio_do_orion", "Link do repositório do PRÓPRIO Orion no GitHub (o seu código). Copia o link; "
+    _f("repositorio_do_orion", "Link do repositório do PRÓPRIO Mintaka no GitHub (o seu código). Copia o link; "
        "abrir=true abre no navegador.", {"abrir": {"type": "boolean"}}, []),
     _f("buscar_na_internet", "Pesquisa na internet e devolve a resposta para VOCÊ falar (não abre nada). Use para "
        "coisas atuais ou que você não sabe: notícias, resultados de jogos, preços, cotação, lançamentos, quem é o atual X, "
@@ -2478,7 +2478,7 @@ FUNCOES["barra_de_tarefas"] = BARRA.barra_de_tarefas
 FUNCOES["ajustar_barra"] = BARRA.ajustar_barra
 FERRAMENTAS.append({"type": "function", "function": {
     "name": "barra_de_tarefas",
-    "description": "Liga/desliga a barra de tarefas do Orion (troca a do Windows) e muda o estilo dela: win10, win11, "
+    "description": "Liga/desliga a barra de tarefas do Mintaka (troca a do Windows) e muda o estilo dela: win10, win11, "
                    "classico (com o nome das janelas), dock (dock embaixo com ampliação e barra em cima), gnome (barra em "
                    "cima com o relógio no meio e dock embaixo), kde (painel flutuante) ou minimal (só uma pílula com os ícones). "
                    "\"Ativa o estilo Dock\" = acao ligar, estilo dock.",
@@ -2486,7 +2486,7 @@ FERRAMENTAS.append({"type": "function", "function": {
         "acao": {"type": "string", "enum": ["ligar", "desligar"]},
         "estilo": {"type": "string", "enum": ["", "win10", "win11", "classico", "dock", "gnome", "kde", "minimal"]}}, "required": ["acao"]}}})
 FERRAMENTAS.append(_f(
-    "ajustar_barra", "Muda UMA opção da barra de tarefas/dock do Orion. Sem opcao, lista as opções e valores atuais "
+    "ajustar_barra", "Muda UMA opção da barra de tarefas/dock do Mintaka. Sem opcao, lista as opções e valores atuais "
     "(use isso se não souber o nome). Exemplos: opacidade (0-255 ou '80%'), altura, tamanho_icone, flutuante, "
     "posicao (baixo/cima), alinhamento (esquerda/centro), efeito_vidro, mostrar_segundos, cor_fundo (#rrggbb), "
     "mac_ampliar, mac_ampliacao (1.2-2.2), dock_ocultar, topo_altura, topo_mostrar_app.",
@@ -2509,7 +2509,7 @@ def configuracao_do_orion(opcao="", valor=""):
         return f"Valor inválido para {k}: {valor} ({e})."
     config.salvar(**{k: v})
     reinicia = k in ("TEMA", "VISUAL", "ORB_CENTRAL", "TAMANHO_CENTRAL", "TAMANHO_BOLINHA", "ATALHO_CHAMAR")
-    return f"Pronto: {k} = {v!r}." + (" Vale por completo depois de reiniciar o Orion." if reinicia else "")
+    return f"Pronto: {k} = {v!r}." + (" Vale por completo depois de reiniciar o Mintaka." if reinicia else "")
 
 
 PAGINAS_CONFIG = {"plugin": "plugins", "geral": "geral", "voz": "voz", "audio": "voz", "escuta": "escuta", "ativacao": "escuta",
@@ -2531,7 +2531,7 @@ def abrir_configuracoes_do_orion(pagina=""):
 
 FUNCOES["abrir_configuracoes_do_orion"] = abrir_configuracoes_do_orion
 FERRAMENTAS.append(_f(
-    "abrir_configuracoes_do_orion", "Abre a janela de Configurações do PRÓPRIO Orion (não as do Windows). "
+    "abrir_configuracoes_do_orion", "Abre a janela de Configurações do PRÓPRIO Mintaka (não as do Windows). "
     "pagina opcional: geral, voz, escuta, aparencia, integracoes, pastas, barra, plugins, chaves, sobre.",
     {"pagina": {"type": "string"}}, []))
 SIMPLES.add("abrir_configuracoes_do_orion")
@@ -2557,7 +2557,7 @@ def tema_da_barra(nome=""):
 
 FUNCOES["tema_da_barra"] = tema_da_barra
 FERRAMENTAS.append(_f(
-    "tema_da_barra", "Aplica um TEMA de cores na barra de tarefas do Orion (temas vêm dos plugins: Grafite, Aurora, "
+    "tema_da_barra", "Aplica um TEMA de cores na barra de tarefas do Mintaka (temas vêm dos plugins: Grafite, Aurora, "
     "Areia, Mica, Meia-noite, Ametista, Clássico azul, Floresta, Brasa...). Sem nome, lista os temas.",
     {"nome": {"type": "string"}}, []))
 GRUPOS["barra"][1].append("tema_da_barra")
@@ -2579,7 +2579,7 @@ def abrir_programa_de_plugin(nome="", arquivo=""):
 
 FUNCOES["abrir_programa_de_plugin"] = abrir_programa_de_plugin
 FERRAMENTAS.append(_f(
-    "abrir_programa_de_plugin", "Abre um PROGRAMA que veio de um plugin do Orion (ex.: Orion Viewer, o visualizador "
+    "abrir_programa_de_plugin", "Abre um PROGRAMA que veio de um plugin do Mintaka (ex.: Mintaka Viewer, o visualizador "
     "de imagens), opcionalmente já com um arquivo (caminho completo).",
     {"nome": {"type": "string"}, "arquivo": {"type": "string"}}, []))
 GRUPOS["apps_plugins"] = (r"viewer|visualiz|imagem|imagens|foto|programa d[oe] plugin",
@@ -2592,7 +2592,7 @@ except Exception:
     pass
 FUNCOES["configuracao_do_orion"] = configuracao_do_orion
 FERRAMENTAS.append(_f(
-    "configuracao_do_orion", "Muda UMA configuração do próprio Orion (assistente): SEU_NOME, NOME_ASSISTENTE, VOZ, "
+    "configuracao_do_orion", "Muda UMA configuração do próprio Mintaka (assistente): SEU_NOME, NOME_ASSISTENTE, VOZ, "
     "VELOCIDADE_VOZ ('+20%'), MODO_CONVERSA, CONVERSA_SEGUNDOS, MOSTRAR_LEGENDA, TAMANHO_BOLINHA (0.8-1.3), "
     "TEMA (gelo_dourado|nebulosa|neon|supernova), VISUAL (galaxia|leve), SONS, VOLUME_SONS (0-100), "
     "PERSONALIDADE, AVISOS, LER_NOTIFICACOES, ORB_CENTRAL, TAMANHO_CENTRAL, CIDADE, SENSIBILIDADE... "
@@ -2649,8 +2649,8 @@ def comando_local(texto):
             log("sim/não solto, sem pergunta pendente: ignorado")
             return "IGNORAR"
     t = COMANDOS.arrumar(cru)            # "você pode abrir o X pra mim" -> "abre o x"
-    if re.search(r"\b(seu|teu|do orion|o seu|o teu)\b.*\b(repositorio|github|git hub|codigo fonte|codigo)\b"
-                 r"|\b(repositorio|github|git hub)\b.*\b(seu|teu|do orion)\b", t):
+    if re.search(r"\b(seu|teu|do orion|do mintaka|o seu|o teu)\b.*\b(repositorio|github|git hub|codigo fonte|codigo)\b"
+                 r"|\b(repositorio|github|git hub)\b.*\b(seu|teu|do orion|do mintaka)\b", t):
         return repositorio_do_orion(abrir=bool(re.match(r"(abre|abrir|abra|mostra|me mostra|entra)", t)))
     m = re.fullmatch(r"(liga|ligar|ativa|ativar|acende|desliga|desligar|desativa|desativar|tira|apaga)( a)? "
                      r"(luz noturna|luz azul|filtro de luz azul|modo noturno)", t)
@@ -3543,7 +3543,7 @@ def eh_sair(texto):
     """Pedido para desligar o programa de vez."""
     t = re.sub(r"\s+", " ", _normalizar(texto)).strip()
     verbo = r"\b(desliga|desligar|encerra|encerrar|finaliza|fecha|fechar)( o| a)? "
-    if re.search(verbo + r"(seu |sua )?(proprio )?(orion|jarvis|assistente)\b(?! de foco)", t):
+    if re.search(verbo + r"(seu |sua )?(proprio )?(orion|mintaka|jarvis|assistente)\b(?! de foco)", t):
         return True
     if re.search(verbo + r"(seu |sua )(proprio )?(aplicativo|app|programa)\b", t):   # precisa do "seu"
         return True
@@ -3593,7 +3593,7 @@ def modo_ativacao():
     nome = config.NOME_ASSISTENTE
     print("=" * 62)
     print(f"  {nome.upper()} ONLINE  ·  {config.SIGNIFICADO_NOME}")
-    print(f'  Fale: "Hey {nome}, abre o Discord"  ou  "Hey {nome}" + bip + comando')
+    print(f'  Fale: "Ei, {nome}, abre o Discord"  ou  "Ei, {nome}" + bip + comando')
     print("  Também dá para digitar aqui. 'sair' = encerrar | 'memoria'")
     print("=" * 62)
     ouvido = Ouvido()

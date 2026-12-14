@@ -41,17 +41,21 @@ impl App {
         self.ajustar_modo();
     }
 
+    /// Este dock tem a barra de cima junto? (Minimal é só o dock)
+    pub(crate) fn quer_topo(&self) -> bool {
+        self.estilo_dock() && self.cfg.estilo != "minimal" && !self.cfg.dock_sem_topo && match self.cfg.topo_monitores.as_str() {
+            "nenhum" => false,
+            "todos" => true,
+            _ => !extra(),
+        }
+    }
+
     /// Estilo Dock: o dock abre a barra de cima (o mesmo programa com --topo) e fecha ela quando o estilo muda.
     pub(crate) fn cuidar_topo(&mut self) {
         if topo() {
             return;
         }
-        // Minimal é só o dock (sem a barra de cima)
-        let quer = self.estilo_dock() && self.cfg.estilo != "minimal" && !self.cfg.dock_sem_topo && match self.cfg.topo_monitores.as_str() {
-            "nenhum" => false,
-            "todos" => true,
-            _ => !extra(),
-        };
+        let quer = self.quer_topo();
         if let Some(f) = self.filho.as_mut() {
             let morreu = !matches!(f.try_wait(), Ok(None));
             if !quer || morreu {
@@ -351,6 +355,17 @@ impl App {
                         let rr = RECT { left: bx as i32, top: by as i32, right: (bx + pw) as i32, bottom: (by + ph) as i32 };
                         t.texto(&b.rotulo, self.fonte, rr, 1, texto, a.hover);
                     }
+                }
+                Alvo::Musica(qual) => {
+                    let (a0, b0, a1, b1) = mapear(lado, ee, lx0, y0, lx1, y1);
+                    self.pintar_musica(&mut t, qual, RECT { left: a0 as i32, top: b0 as i32, right: a1 as i32, bottom: b1 as i32 }, a.hover, a.press, texto, fundo);
+                }
+                Alvo::Notif => {
+                    // fundo redondo, como o da bolinha, para ter o mesmo peso dos ícones
+                    let rf = tam * 0.48;
+                    caixa_m(&mut t, lado, ee, cx - rf, cy - rf, cx + rf, cy + rf, rf, misturar(misturar(fundo, 0x000000, 0.45), texto, 0.08 * a.hover), 0.95);
+                    let (ox, oy, _, _) = mapear(lado, ee, cx, cy, cx, cy);
+                    self.pintar_sino(&mut t, ox, oy, rf * 0.75, texto);
                 }
                 _ => {}
             }
