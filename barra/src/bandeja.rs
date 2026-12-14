@@ -514,6 +514,76 @@ fn do_windows(it: crate::traynotify::Item) {
     }
 }
 
+/// Mensagem de clique e versão que o app registrou no Explorer, lidas da barra de ícones dele.
+/// O Windows 11 novo não tem mais essa barra: aí devolve None.
+fn registro_do_explorer(hwnd: isize, id: u32) -> Option<(u32, u32)> {
+    unsafe {
+        let achar = |pai: HWND, classe: &str| FindWindowExW(pai, 0, w(classe).as_ptr(), std::ptr::null());
+        let mut barras = vec![];
+        for b in bandejas_explorer() {
+            let area = achar(b, "TrayNotifyWnd");
+            if area != 0 {
+                let pager = achar(area, "SysPager");
+                if pager != 0 {
+                    barras.push(achar(pager, "ToolbarWindow32"));
+                }
+            }
+        }
+        let escondidos = achar(0, "NotifyIconOverflowWindow");
+        if escondidos != 0 {
+            barras.push(achar(escondidos, "ToolbarWindow32"));
+        }
+        barras.into_iter().filter(|&b| b != 0).find_map(|b| registro_na_barra(b, hwnd, id))
+    }
+}
+
+unsafe fn registro_na_barra(barra: HWND, hwnd: isize, id: u32) -> Option<(u32, u32)> {
+    use windows_sys::Win32::System::Diagnostics::Debug::ReadProcessMemory;
+    use windows_sys::Win32::System::Memory::*;
+    use windows_sys::Win32::System::Threading::*;
+    const TB_GETBUTTON: u32 = WM_USER + 23;
+    const TB_BUTTONCOUNT: u32 = WM_USER + 24;
+    /// TBBUTTON de 64 bits (`dados` aponta para o registro do ícone).
+    #[repr(C)]
+    struct Botao { imagem: i32, comando: i32, estado: [u8; 8], dados: usize, texto: isize }
+    #[repr(C)]
+    struct Registro { hwnd: isize, id: u32, callback: u32, estado: u32, versao: u32 }
+
+    let pedir = |msg: u32, wp: usize, lp: isize| -> Option<usize> {
+        let mut r = 0usize;
+        (SendMessageTimeoutW(barra, msg, wp, lp, SMTO_ABORTIFHUNG, 300, &mut r) != 0).then_some(r)
+    };
+    let mut pid = 0u32;
+    GetWindowThreadProcessId(barra, &mut pid);
+    let proc = OpenProcess(PROCESS_VM_OPERATION | PROCESS_VM_READ, 0, pid);
+    if proc == 0 {
+        return None;
+    }
+    let longe = VirtualAllocEx(proc, std::ptr::null(), std::mem::size_of::<Botao>(), MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
+    let mut achou = None;
+    if !longe.is_null() {
+        for i in 0..pedir(TB_BUTTONCOUNT, 0, 0).unwrap_or(0).min(500) {
+            match pedir(TB_GETBUTTON, i, longe as isize) {
+                None => break, // Explorer travado: não insiste
+                Some(0) => continue,
+                _ => {}
+            }
+            let mut b: Botao = std::mem::zeroed();
+            let mut r: Registro = std::mem::zeroed();
+            if ReadProcessMemory(proc, longe, &mut b as *mut _ as *mut _, std::mem::size_of::<Botao>(), std::ptr::null_mut()) != 0
+                && ReadProcessMemory(proc, b.dados as *const _, &mut r as *mut _ as *mut _, std::mem::size_of::<Registro>(), std::ptr::null_mut()) != 0
+                && r.hwnd == hwnd && r.id == id && r.callback != 0
+            {
+                achou = Some((r.callback, if r.versao <= 4 { r.versao } else { 0 }));
+                break;
+            }
+        }
+        VirtualFreeEx(proc, longe, 0, MEM_RELEASE);
+    }
+    CloseHandle(proc);
+    achou
+}
+
 /// Ícone que veio só da lista do Windows (sem o jeito de clicar do app): esquerdo abre o app, direito mostra opções.
 fn clique_sem_registro(hwnd: isize, direito: bool) {
     let exe = crate::exe_da_janela(hwnd);
@@ -710,10 +780,20 @@ fn makelong(a: i32, b: i32) -> isize {
 /// Manda o clique para o programa do ícone, do jeito que ele espera (versão antiga ou nova).
 fn clicar_icone(i: usize, direito: bool, duplo: bool) {
     let dados = ICONES.with(|l| l.borrow().get(i).map(|x| (x.hwnd, x.id, x.callback, x.versao)));
-    let Some((hwnd, id, cb, versao)) = dados else { return };
+    let Some((hwnd, id, mut cb, mut versao)) = dados else { return };
     if cb == 0 {
-        clique_sem_registro(hwnd, direito);
-        return;
+        // o app não se registrou aqui (Wallpaper Engine, Spotify...): o Explorer sabe como avisá-lo do clique
+        let Some(r) = registro_do_explorer(hwnd, id) else {
+            clique_sem_registro(hwnd, direito);
+            return;
+        };
+        (cb, versao) = r;
+        ICONES.with(|l| {
+            if let Some(x) = l.borrow_mut().iter_mut().find(|x| x.hwnd == hwnd && x.id == id) {
+                x.callback = cb;
+                x.versao = versao;
+            }
+        });
     }
     unsafe {
         let mut pid = 0u32;
@@ -1050,4 +1130,29 @@ unsafe fn proc_popup_dentro(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
 #[allow(dead_code)]
 fn proprio_processo() -> u32 {
     unsafe { GetCurrentProcessId() }
+}
+
+#[cfg(test)]
+mod testes {
+    /// Com a barra aberta: todo app que ficou sem o código de clique precisa ser achado no Explorer.
+    /// Rodar à mão: cargo test explorer_sabe -- --ignored --nocapture
+    #[test]
+    #[ignore]
+    fn explorer_sabe_o_clique() {
+        let txt = std::fs::read_to_string(super::arquivo_cache()).unwrap();
+        let mut faltou = 0;
+        for l in txt.lines() {
+            let c: Vec<&str> = l.split('\t').collect();
+            let (h, id, cb, v) = (c[0].parse::<isize>().unwrap(), c[1].parse::<u32>().unwrap(), c[2].parse::<u32>().unwrap(), c[3].parse::<u32>().unwrap());
+            let r = super::registro_do_explorer(h, id);
+            println!("{} cache={cb:#x}/{v} explorer={r:x?}", crate::exe_da_janela(h));
+            if cb == 0 && r.is_none() {
+                faltou += 1;
+            }
+            if let (true, Some(r)) = (cb != 0, r) {
+                assert_eq!(r, (cb, v));
+            }
+        }
+        assert_eq!(faltou, 0);
+    }
 }
