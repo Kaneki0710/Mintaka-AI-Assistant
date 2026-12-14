@@ -1094,8 +1094,25 @@ def iniciar_bandeja():
         pystray.MenuItem("Reiniciar o Mintaka", reiniciar),
         pystray.MenuItem("Sair", sair),
     )
-    icone = pystray.Icon("orion", img, J.CAMINHOS.NOME, menu)
+
+    class Icone(pystray.Icon):
+        def _on_notify(self, wparam, lparam):
+            if lparam == 0x405:                  # NIN_BALLOONUSERCLICK: clicou na notificação de versão nova
+                E.abrir_config = "sobre"
+            else:
+                super()._on_notify(wparam, lparam)
+
+    icone = Icone("orion", img, J.CAMINHOS.NOME, menu)
     threading.Thread(target=icone.run, daemon=True).start()
+
+    def notificar(titulo, texto):
+        try:
+            icone.notify(texto, titulo)
+            return True
+        except Exception as e:
+            J.log(f"notificação: {e!r}")
+            return False
+    J.EXTRAS.NOTIFICAR[0] = notificar
     return icone
 
 

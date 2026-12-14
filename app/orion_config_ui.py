@@ -162,7 +162,7 @@ class Configuracoes(PaginasConfig):
             "barra": "Barra de tarefas e menu Iniciar próprios, integrados ao assistente.",
             "temas": "Cores e fonte da barra. Clique num tema para aplicar.",
             "plugins": "Recursos extras e a loja de plugins.",
-            "sobre": "Versão, registro de atividade e comandos de voz.",
+            "sobre": "Versão, atualizações, registro de atividade e comandos de voz.",
         }
         # cartão "Orion online" com a onda de áudio, no pé do menu
         self.cartao_status = tk.Canvas(lateral, height=46, bg=LATERAL, highlightthickness=0)

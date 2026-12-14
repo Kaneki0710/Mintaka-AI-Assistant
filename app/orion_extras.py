@@ -1238,13 +1238,24 @@ def _ultima_versao():
     return max(lista, key=lambda r: _versao(r.get("tag_name")))
 
 
+_CONFERIDA = {"quando": 0.0, "nova": None}      # última conferida que deu certo (a página Sobre mostra)
+
+
+def procurar_versao_nova():
+    """A versão do GitHub, se for mais nova que esta; senão None. Sem internet, dá erro (quem chama trata)."""
+    r = _ultima_versao()
+    nova = r if r and _versao(r["tag_name"]) > _versao(_J().CAMINHOS.VERSAO) else None
+    _CONFERIDA.update(quando=time.time(), nova=nova)
+    return nova
+
+
 def verificar_atualizacao():
     try:
-        r = _ultima_versao()
+        r = procurar_versao_nova()
     except Exception as e:
         return f"Não consegui ver se tem versão nova agora ({e})."
     atual = _J().CAMINHOS.VERSAO
-    if not r or _versao(r["tag_name"]) <= _versao(atual):
+    if not r:
         return f"Você já está na versão mais nova, a {atual}."
     return f"Tem versão nova: {r['tag_name'].lstrip('v')} (você está na {atual}). Quer que eu atualize?"
 
@@ -1270,12 +1281,11 @@ def _instalar_atualizacao(r):
 
 def atualizar_orion(confirmado=False):
     try:
-        r = _ultima_versao()
+        r = procurar_versao_nova()
     except Exception as e:
         return f"Não consegui ver as versões agora ({e})."
-    atual = _J().CAMINHOS.VERSAO
-    if not r or _versao(r["tag_name"]) <= _versao(atual):
-        return f"Você já está na versão mais nova, a {atual}."
+    if not r:
+        return f"Você já está na versão mais nova, a {_J().CAMINHOS.VERSAO}."
     msg = _J()._confirmar("atualizar", f"Baixo e instalo a versão {r['tag_name'].lstrip('v')} agora?", confirmado,
                           executar=lambda: _instalar_atualizacao(r), cancelado="Ok, fica para depois.")
     return msg or _instalar_atualizacao(r)
@@ -1647,6 +1657,7 @@ def lembrar_conversa(assunto="", quando=""):
 #  AVISOS AUTOMÁTICOS (chuva, disco, memória, versão nova, notificações)
 # ============================================================
 AVISAR = [None]          # função do app que mostra o Orion e fala (a mesma dos lembretes)
+NOTIFICAR = [None]       # função do app: notificação do Windows (título, texto) -> True se mostrou
 _ESTADO_AVISOS = {"chuva": 0.0, "disco": "", "ram_alta": 0, "ram": 0.0, "notif_id": None}
 
 
@@ -1704,23 +1715,21 @@ def _checar_pc():
     return avisos
 
 
-def _checar_versao():
-    est = _ler("avisos.json", {})
-    hoje = datetime.date.today().isoformat()
-    if est.get("versao_conferida") == hoje:
-        return None
-    est["versao_conferida"] = hoje
+def _checar_versao(avisar):
+    """Procura versão nova e avisa uma vez por versão. Devolve daqui a quantos segundos olhar de novo."""
     try:
-        r = _ultima_versao()
+        r = procurar_versao_nova()
     except Exception:
-        return None
-    finally:
-        _gravar("avisos.json", est)
-    if r and _versao(r["tag_name"]) > _versao(_J().CAMINHOS.VERSAO) and est.get("versao_avisada") != r["tag_name"]:
+        return 1800                                      # sem internet: tenta de novo logo
+    est = _ler("avisos.json", {})
+    if r and est.get("versao_avisada") != r["tag_name"]:
+        versao = r["tag_name"].lstrip("v")
+        # notificação do Windows (fica no sino); sem o ícone da bandeja, ele fala
+        if not (NOTIFICAR[0] and NOTIFICAR[0](f"Mintaka {versao} disponível", "Clique para ver e atualizar.")):
+            avisar(f"Saiu a versão {versao} do Mintaka. Se quiser, é só dizer: atualiza o Mintaka.")
         est["versao_avisada"] = r["tag_name"]
         _gravar("avisos.json", est)
-        return f"Saiu a versão {r['tag_name'].lstrip('v')} do Mintaka. Se quiser, é só dizer: atualiza o Mintaka."
-    return None
+    return 6 * 3600
 
 
 def _checar_notificacoes():
@@ -1761,10 +1770,7 @@ def iniciar_vigia(avisar):
                         if t:
                             avisar(t)
                     if agora >= prox["versao"] and not _silencio():
-                        prox["versao"] = agora + 3600
-                        t = _checar_versao()
-                        if t:
-                            avisar(t)
+                        prox["versao"] = agora + _checar_versao(avisar)
             except Exception as e:
                 _J().log(f"avisos: {e!r}")
             time.sleep(5)

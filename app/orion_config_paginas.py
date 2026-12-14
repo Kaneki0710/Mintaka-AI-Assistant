@@ -59,6 +59,25 @@ ICONES_PERSONALIDADE = {"padrao": "estrela", "jarvis": "robo", "serio": "serio",
                         "direto": "raio", "amigavel": "coracao"}
 
 
+def versao_do_windows():
+    """Ex.: "Windows 11 Pro, versão 24H2 (compilação 26100.2314)"."""
+    import winreg
+    try:
+        with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, r"SOFTWARE\Microsoft\Windows NT\CurrentVersion") as k:
+            def ler(nome):
+                try:
+                    return str(winreg.QueryValueEx(k, nome)[0])
+                except OSError:
+                    return ""
+            nome, versao, comp, rev = (ler(n) for n in ("ProductName", "DisplayVersion", "CurrentBuild", "UBR"))
+    except OSError:
+        return "Windows"
+    if comp.isdigit() and int(comp) >= 22000:        # no Windows 11 o registro continua dizendo "Windows 10"
+        nome = nome.replace("Windows 10", "Windows 11")
+    return (nome or "Windows") + (f", versão {versao}" if versao else "") + (
+        f" (compilação {comp}{'.' + rev if rev else ''})" if comp else "")
+
+
 class PaginasConfig:
     """Métodos das páginas; usados pela janela Configuracoes (orion_config_ui)."""
 
@@ -98,6 +117,7 @@ class PaginasConfig:
         "Comportamento": ("mao", "Tela cheia, cliques e roda do mouse."),
         "Provedores de IA": ("chaves", "Chaves grátis dos serviços que entendem e respondem."),
         "Plugins de fora da loja": ("plugins", "Instalar um plugin a partir de um arquivo."),
+        "Versão e atualizações": ("windows", "O Mintaka procura versões novas sozinho e avisa quando sai uma."),
         "Código aberto": ("info", "O projeto no GitHub."),
         "Diagnóstico": ("log", "Registro de atividade e pasta de instalação."),
         "Comandos de voz": ("mic", "Alguns exemplos do que dá para pedir."),
@@ -1262,13 +1282,15 @@ class PaginasConfig:
             cv.delete("all")
             ret_arredondado(cv, 0, 0, W - 1, 149, 12, fill=CARTAO, outline=BORDA)
             cv.create_image(85, 75, image=orb_imagem(self._tema(), 54))
-            cv.create_text(162, 46, text=config.NOME_ASSISTENTE.upper(), anchor="w", fill=TEXTO, font=UI.titulo(24))
-            cv.create_text(163, 82, text=config.SIGNIFICADO_NOME, anchor="w", fill=TEXTO2, font=UI.fonte(10),
+            cv.create_text(162, 58, text=config.NOME_ASSISTENTE.upper(), anchor="w", fill=TEXTO, font=UI.titulo(24))
+            cv.create_text(163, 94, text=config.SIGNIFICADO_NOME, anchor="w", fill=TEXTO2, font=UI.fonte(10),
                            width=max(200, W - 190))
-            cv.create_text(163, 110, text=f"Versão {J.CAMINHOS.VERSAO}", anchor="w", fill=self.acento,
-                           font=UI.fonte(9, "bold"))
         cv.bind("<Configure>", desenhar)
 
+        self.secao("Versão e atualizações", largo=True)
+        self.linha("windows", "Versão do Windows", versao_do_windows(), lambda p: None)
+        self.linha("info", "Versão do Mintaka", J.CAMINHOS.VERSAO, lambda p: None)
+        self._linha_atualizacao()
         self.secao("Código aberto")
         self.linha("windows", "Repositório no GitHub", J.CAMINHOS.REPOSITORIO.replace("https://", ""),
                    lambda p: Botao(p, "Abrir", lambda: webbrowser.open(J.CAMINHOS.REPOSITORIO), acento=self.acento).pack())
@@ -1286,6 +1308,74 @@ class PaginasConfig:
                 ("Ei, Mintaka, libera a pasta Imagens", "Autoriza uma pasta, com confirmação"),
                 ("Ei, Mintaka, desliga", "Encerra o assistente")):
             self.linha("mic", frase, o_que, lambda p: None)
+
+    def _linha_atualizacao(self):
+        """Linha "Atualizações": procura ao abrir a página e no botão; com versão nova, o botão instala."""
+        import orion_extras as X
+        botao = []
+        ctrl = self.linha("info", "Atualizações", "Procura e instala versões novas do Mintaka.",
+                          lambda p: botao.append(Botao(p, "Procurar atualizações", lambda: clicar(), acento=self.acento)))
+        if ctrl is None:                         # montando o índice da busca
+            return
+        botao = botao[0]
+        botao.pack()
+        painel, linha = self._linhas["Atualizações"]
+        estado = {"ocupado": False, "nova": None}
+
+        def mostrar(texto, rotulo="Procurar atualizações"):
+            estado["ocupado"] = False
+            if painel.winfo_exists():            # a página pode ter sido refeita enquanto isso
+                painel.itemconfigure(linha["d"], text=texto)
+                botao.configure(text=rotulo)
+                painel._agendar()
+
+        def resultado(nova):
+            estado["nova"] = nova
+            if nova:
+                v = nova["tag_name"].lstrip("v")
+                mostrar(f"A versão {v} está disponível.", f"Atualizar para a {v}")
+            else:
+                hora = time.strftime("%H:%M", time.localtime(X._CONFERIDA["quando"]))
+                mostrar(f"O Mintaka está atualizado. Última verificação às {hora}.")
+
+        def tarefa():
+            try:
+                return True, X.procurar_versao_nova()
+            except Exception as e:
+                J.log(f"procurar atualização: {e!r}")
+                return False, None
+
+        def procurar():
+            mostrar("Procurando atualizações…")
+            estado["ocupado"] = True
+            self._em_fundo(tarefa, lambda r: resultado(r[1]) if r[0] else
+                           mostrar("Não foi possível procurar agora. Verifique a internet e tente de novo."))
+
+        def instalar(nova):
+            v = nova["tag_name"].lstrip("v")
+            if not confirmar(self.top, f"Atualizar para a versão {v}?",
+                             "O Mintaka baixa o instalador e abre para você. Suas chaves, memória e configurações "
+                             "continuam.", acento=self.acento, sim="Atualizar"):
+                return
+            mostrar(f"Baixando a versão {v}…", "Baixando…")
+            estado["ocupado"] = True
+
+            def baixar():
+                try:
+                    return X._instalar_atualizacao(nova)
+                except Exception as e:
+                    J.log(f"instalar atualização: {e!r}")
+                    return "Não foi possível abrir o instalador. Tente de novo."
+            self._em_fundo(baixar, lambda msg: mostrar(msg, f"Atualizar para a {v}"))
+
+        def clicar():
+            if not estado["ocupado"]:
+                instalar(estado["nova"]) if estado["nova"] else procurar()
+
+        if time.time() - X._CONFERIDA["quando"] < 600:      # acabou de conferir: não pergunta ao GitHub de novo
+            resultado(X._CONFERIDA["nova"])
+        else:
+            procurar()
 
     # ---------- ações ----------
     def _mudar_nome(self, v):
