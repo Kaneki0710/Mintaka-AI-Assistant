@@ -125,9 +125,9 @@ def esperar_fala(ouvido, segundos):
     return None
 
 
-def transcrever_seguro(wav):
+def transcrever_seguro(wav, dica=""):
     try:
-        return J.transcrever(wav)
+        return J.transcrever(wav, dica=dica)
     except J.RateLimitError:
         J.log("limite de transcrição atingido, pausando 60 s")
         if E.modo != "dormindo":
@@ -176,7 +176,7 @@ def responder(comando, direto=False):
         J.log(f"erro: {e!r}")
         resposta = "Deu um erro aqui. Está anotado no log."
     if resposta.strip().upper().startswith("IGNORAR"):
-        J.log(f"ignorado (não era comigo): {comando}")
+        J.log("ignorado (não era comigo)")
         return False
     estado("falando", resposta=resposta)
     J.falar(resposta)
@@ -201,6 +201,7 @@ def proximo_comando(ouvido, segundos):
 def sessao(ouvido, comando):
     """Uma 'sessão' com o orb aberto: comando, respostas e modo conversa."""
     E.dispensar = False
+    J.aquecer()                           # abre as conexões da voz e da IA antes de precisar delas
     if not comando:                       # só chamou o nome
         estado("ouvindo", "", "")
         if config.SONS:
@@ -212,7 +213,6 @@ def sessao(ouvido, comando):
         SONS.tocar("abrir")
     direto = True                          # o 1º comando depois do "Hey Orion" é com certeza com ele
     while comando and not E.sair and not E.dispensar:
-        J.log(f"comando: {comando}")
         continuar = responder(comando, direto)
         direto = False
         if J.RECURSOS.DITADO["ativo"]:        # "escreve o que eu falar"
@@ -224,6 +224,7 @@ def sessao(ouvido, comando):
         if not continuar or not config.MODO_CONVERSA:
             break
         estado("ouvindo", "", None)
+        J.aquecer()
         comando = proximo_comando(ouvido, config.CONVERSA_SEGUNDOS)
     E.dispensar = False
     if not E.sair:
@@ -425,6 +426,7 @@ def loop_voz():
     J.falar(f"{config.NOME_ASSISTENTE} online.")
     estado("dormindo", "", "")
     J.log("app iniciado")
+    J.preparar_em_segundo_plano()
     while not E.sair:
         try:
             if E.chamado:
@@ -449,10 +451,12 @@ def loop_voz():
                 continue
             if not J.EXTRAS.e_o_dono(fala.wav):              # "só obedecer minha voz" (desligado = sempre passa)
                 continue
-            texto = transcrever_seguro_forcado(fala.wav) if nivel == "forte" else transcrever_seguro(fala.wav)
+            texto = transcrever_seguro_forcado(fala.wav) if nivel == "forte" else \
+                transcrever_seguro(fala.wav, J.DICA_MINTAKA if porteiro and porteiro.pronto
+                                   and porteiro.ouviu_mintaka(fala.local) else "")
             comando = J.separar_comando(texto) if texto else None
             if comando is None and nivel == "forte" and texto and not J.parece_chamada(texto):
-                J.log(f"ignorado (detector local achou 'Orion', mas o Whisper escreveu outra coisa): {texto[:80]}")
+                J.log("ignorado (detector local achou 'Orion', mas o Whisper escreveu outra coisa)")
             elif comando is None and nivel == "forte":        # o detector local ouviu "ei Orion" com certeza
                 comando = J.tirar_chamada(texto) if texto else ""
                 J.log(f"ATIVADO pelo detector local ('{fala.local}'); o Whisper escreveu: {texto}")

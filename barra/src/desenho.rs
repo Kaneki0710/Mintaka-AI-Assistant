@@ -199,6 +199,9 @@ impl App {
                             let r = RECT { left: x_ini + k as i32 * passo, top: 0, right: x_ini + (k as i32 + 1) * passo, bottom: alt };
                             t.texto(g, self.fonte_icones, r, 1, texto, 1.0);
                         }
+                        if self.rede.sem_internet() {
+                            self.sinal_alerta(&mut t, x_ini + passo - self.px(5), alt / 2 + self.px(4), fundo);
+                        }
                     } else if alvo == Alvo::Setinha {
                         // aberta, a setinha vira para o outro lado
                         let pra_cima = em_cima == ativo;
@@ -270,6 +273,18 @@ impl App {
         t.caixa(x0 + 2.0, y0, x1 - 2.0, y1, (y1 - y0) / 2.0, misturar(fundo, 0xffffff, 0.10), 0.55);
     }
 
+    /// "!" amarelo no canto do ícone de rede: conectado, mas sem internet. Desenhado aqui (e não com o símbolo
+    /// pronto do Windows) para aparecer de longe e igual em todas as fontes de ícones.
+    fn sinal_alerta(&self, t: &mut tela::Tela, cx: i32, cy: i32, fundo: u32) {
+        let (cx, cy, e) = (cx as f32, cy as f32, self.escala);
+        let (r, borda) = (4.5 * e, 1.5 * e);
+        t.caixa(cx - r - borda, cy - r - borda, cx + r + borda, cy + r + borda, r + borda, fundo, 1.0);
+        t.caixa(cx - r, cy - r, cx + r, cy + r, r, 0x2FC4FF, 1.0);
+        let m = 0.75 * e;
+        t.caixa(cx - m, cy - 2.9 * e, cx + m, cy + 0.7 * e, m * 0.5, 0x101010, 1.0);
+        t.caixa(cx - m, cy + 1.5 * e, cx + m, cy + 3.0 * e, m, 0x101010, 1.0);
+    }
+
     pub(crate) fn pintar_orb(&self, t: &mut tela::Tela, cx: f32, cy: f32, hover: f32) {
         let tam = self.px(self.cfg.orb_tamanho.clamp(18, 44)).min(t.h) as f32 * (1.0 + 0.08 * hover);
         self.pintar_orb_tam(t, cx, cy, tam);
@@ -285,7 +300,7 @@ impl App {
 
 pub(crate) fn painel_icone_rede(r: &sistema::Rede) -> &'static str {
     if !r.wifi {
-        if r.internet { "\u{E839}" } else { "\u{EB55}" }
+        if r.internet { "\u{E839}" } else if r.cabo { "\u{EB56}" } else { "\u{EB55}" }
     } else if r.sinal > 66 {
         "\u{E701}"
     } else if r.sinal > 33 {
@@ -328,18 +343,22 @@ pub(crate) fn fonte_existe(nome: &str) -> bool {
     }
 }
 
-/// Fontes que vêm dentro dos plugins (plugins/<id>/fontes/*.ttf|otf): carregadas só para a barra (FR_PRIVATE),
-/// sem instalar no Windows. Cada arquivo entra uma vez; chamar de novo só pega as novas (plugin instalado agora).
-pub(crate) fn carregar_fontes_plugins() {
-    thread_local!(static CARREGADAS: RefCell<std::collections::HashSet<std::path::PathBuf>> = RefCell::default());
-    let Some(raiz) = std::env::current_exe().ok().and_then(|e| e.parent()?.parent().map(|p| p.join("plugins"))) else { return };
-    let Ok(plugins) = std::fs::read_dir(raiz) else { return };
-    for pl in plugins.flatten() {
-        let Ok(arqs) = std::fs::read_dir(pl.path().join("fontes")) else { continue };
+/// Fontes dos temas: as que vêm com a barra (barra/temas/fontes) e as de plugins (plugins/<id>/fontes/*.ttf|otf).
+/// Carregadas só para a barra (FR_PRIVATE), sem instalar no Windows. Cada arquivo entra uma vez (pelo nome: um tema
+/// instalado antes pela loja traz a mesma fonte); chamar de novo só pega as novas (plugin instalado agora).
+pub(crate) fn carregar_fontes() {
+    thread_local!(static CARREGADAS: RefCell<std::collections::HashSet<std::ffi::OsString>> = RefCell::default());
+    let Some(barra) = std::env::current_exe().ok().and_then(|e| e.parent().map(|p| p.to_path_buf())) else { return };
+    let mut pastas = vec![barra.join("temas").join("fontes")];
+    if let Some(plugins) = barra.parent().and_then(|r| std::fs::read_dir(r.join("plugins")).ok()) {
+        pastas.extend(plugins.flatten().map(|p| p.path().join("fontes")));
+    }
+    for pasta in pastas {
+        let Ok(arqs) = std::fs::read_dir(pasta) else { continue };
         for a in arqs.flatten() {
             let c = a.path();
             let ext = c.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
-            if (ext == "ttf" || ext == "otf") && CARREGADAS.with(|s| s.borrow_mut().insert(c.clone())) {
+            if (ext == "ttf" || ext == "otf") && CARREGADAS.with(|s| s.borrow_mut().insert(a.file_name())) {
                 unsafe { AddFontResourceExW(w(&c.to_string_lossy()).as_ptr(), FR_PRIVATE, std::ptr::null()); }
             }
         }

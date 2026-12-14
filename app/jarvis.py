@@ -2,7 +2,6 @@
 JARVIS — assistente de voz pessoal
 IA: Groq (gratuito) | Voz: edge-tts | Memória: arquivos JSON locais
 """
-import asyncio
 import datetime
 import io
 import json
@@ -31,6 +30,10 @@ import urllib.error
 
 import orion_caminhos as CAMINHOS   # organiza as pastas (antes de ler qualquer configuração)
 import config
+import orion_apps as APPS
+import orion_comandos as COMANDOS
+import orion_rede as REDE
+import orion_voz as VOZ_RAPIDA
 
 PASTA = CAMINHOS.APP          # código
 RAIZ = CAMINHOS.RAIZ          # pasta principal do Orion
@@ -42,7 +45,8 @@ ARQ_LOG = DADOS / "orion_log.txt"
 
 
 def log(msg):
-    """Guarda o que aconteceu em orion_log.txt (para achar problemas depois)."""
+    """Guarda o que aconteceu em orion_log.txt (para achar problemas depois).
+    Nunca passe aqui o texto de falas que não eram com o assistente: o usuário pediu para não guardar (2026-12-14)."""
     try:
         if ARQ_LOG.exists() and ARQ_LOG.stat().st_size > 1_000_000:
             ARQ_LOG.replace(DADOS / "orion_log_antigo.txt")
@@ -76,20 +80,18 @@ def _demorou(e):
 
 
 def _requisicao(caminho, corpo, tipo, base=None, chave=None, timeout=60):
-    req = urllib.request.Request((base or API) + caminho, data=corpo, method="POST", headers={
-        "Authorization": f"Bearer {chave or CHAVE}", "Content-Type": tipo, "User-Agent": "jarvis/1.0"})
+    url = (base or API) + caminho
+    cab = {"Authorization": f"Bearer {chave or CHAVE}", "Content-Type": tipo, "User-Agent": "jarvis/1.0"}
     try:
         try:
-            with urllib.request.urlopen(req, timeout=timeout) as r:
-                return json.loads(r.read().decode("utf-8"))
-        except (urllib.error.URLError, ConnectionError, TimeoutError) as e:
+            return json.loads(REDE.postar(url, corpo, cab, timeout).decode("utf-8"))
+        except (urllib.error.URLError, ConnectionError, TimeoutError, OSError) as e:
             if isinstance(e, urllib.error.HTTPError):
                 raise
             if _demorou(e):                      # servidor lento: não insiste, quem chamou tenta outro modelo
                 raise APIError(f"demorou mais de {timeout}s")
             time.sleep(0.7)                      # internet engasgou: tenta mais uma vez
-            with urllib.request.urlopen(req, timeout=timeout) as r:
-                return json.loads(r.read().decode("utf-8"))
+            return json.loads(REDE.postar(url, corpo, cab, timeout).decode("utf-8"))
     except urllib.error.HTTPError as e:
         detalhe = e.read().decode("utf-8", "replace")
         if e.code == 429:
@@ -97,8 +99,47 @@ def _requisicao(caminho, corpo, tipo, base=None, chave=None, timeout=60):
         raise APIError(f"HTTP {e.code}: {detalhe}")
     except urllib.error.URLError as e:
         raise APIError(f"Sem conexão: {e.reason}")
-    except (ConnectionError, TimeoutError) as e:
+    except (ConnectionError, TimeoutError, OSError) as e:
         raise APIError(f"Sem conexão: {e!r}")
+
+
+_AQUECIDO = [0.0]
+
+
+def aquecer():
+    """Abre as conexões (transcrição/IA e voz) enquanto a pessoa ainda está falando: a resposta sai mais rápido."""
+    if time.time() - _AQUECIDO[0] < 1:
+        return
+    _AQUECIDO[0] = time.time()
+    threading.Thread(target=REDE.aquecer, args=(API,), daemon=True).start()
+    if config_tem_voz():
+        VOZ_RAPIDA.aquecer()
+    if INDICE.idade_minima() > 600:
+        INDICE.preparar(list(_raizes().values()), 8)
+
+
+FRASES_FIXAS = ["Pronto.", "Feito.", "Fechado.", "Minimizado.", "Maximizado.", "Volume aumentado.", "Volume diminuído.",
+                "Som ligado.", "Pausei.", "Continuando.", "Próxima.", "Voltando.", "Abrindo o site.", "Luz noturna ligada.",
+                "Luz noturna desligada.", "Ok, não mudei nada.", "Não entendi direito, pode repetir?"]
+
+
+def preparar_em_segundo_plano():
+    """Depois de abrir: conhece os programas instalados e os nomes dos arquivos, sem pressa e fora da tela."""
+    def rodar():
+        time.sleep(15)                       # deixa o Windows e o Orion terminarem de abrir
+        APPS.preparar()
+        INDICE.preparar(list(_raizes().values()), 8)
+        if config_tem_voz():
+            try:
+                VOZ_RAPIDA.guardar(FRASES_FIXAS + [f"{config.NOME_ASSISTENTE} online."], config.VOZ, config.VELOCIDADE_VOZ)
+            except Exception as e:
+                log(f"frases prontas: {e!r}")
+    threading.Thread(target=rodar, daemon=True).start()
+
+
+def config_tem_voz():
+    import importlib.util
+    return importlib.util.find_spec("edge_tts") is not None
 
 
 def _json_compacto(obj):
@@ -311,14 +352,15 @@ def prompt_sistema(grupos=None):
         "NUNCA diga que fez algo se a ferramenta respondeu que não conseguiu: fale o que deu errado. "
         "Perguntas: responda você mesmo; se for atual ou incerto, buscar_na_internet. Ferramenta que pede confirmação: "
         "fale a pergunta que ela devolver e espere o sim na próxima fala; \"NÃO FEITO\" -> pergunte antes de repetir. "
-        "Não fale caminhos inteiros.",
+        "Não fale caminhos inteiros. A fala vem de transcrição automática e pode ter palavra trocada (\"abri o estim\" = "
+        "abre o Steam): entenda a intenção e faça; nome de programa vai para a ferramenta como você ouviu.",
         "Se a fala claramente NÃO for com você (conversa com outra pessoa), responda só: IGNORAR" if PODE_IGNORAR
         else "A fala é com você (acabou de te chamar): nunca responda IGNORAR.",
     ]
     partes += [REGRAS_GRUPO[g] for g in sorted(grupos) if g in REGRAS_GRUPO]
     partes += [REGRAS_GRUPO_EXTRA[g] for g in sorted(grupos) if g in REGRAS_GRUPO_EXTRA]
     if grupos & COM_PASTAS:
-        partes.append(f"Pastas liberadas: {', '.join(_raizes())}. Pasta nova: adicionar_pasta (com confirmação).")
+        partes.append(f"Pastas liberadas: {', '.join(_raizes())}. Para LIBERAR outra pasta: adicionar_pasta (com confirmação). Para CRIAR uma pasta: criar_pasta.")
     partes.append(EXTRAS.regras_para(grupos))
     return "\n".join(partes)
 
@@ -344,24 +386,51 @@ def esquecer_memoria(trecho):
 
 
 def abrir_programa(nome):
-    chave = nome.lower().strip()
-    cmd = config.PROGRAMAS.get(chave)
-    if not cmd:  # tenta achar por aproximação
-        for k, v in config.PROGRAMAS.items():
-            if chave in k or k in chave:
-                cmd, chave = v, k
-                break
-    if not cmd:
-        return f"Programa '{nome}' não está na lista. Disponíveis: {', '.join(config.PROGRAMAS)}"
-    cmd = os.path.expandvars(cmd)
-    try:
-        if os.path.exists(cmd):
-            os.startfile(cmd)
-        else:
-            subprocess.Popen(cmd, shell=True)
-        return f"Abrindo {chave}."
-    except Exception as e:
-        return f"Erro ao abrir {chave}: {e}"
+    """Abre um programa instalado, mesmo com o nome meio errado. Se não tiver certeza, pergunta antes."""
+    nota, app = APPS.achar(nome)
+    if nota >= APPS.CERTEZA:
+        return APPS.abrir(app)
+
+    de_plugin = next((p["nome"] for p, _ in PLUGINS.apps()
+                      if len(nome.split()) > 1 and APPS.nota(" ".join(_normalizar(nome).split()),
+                                                             " ".join(_normalizar(p["nome"]).split())) >= APPS.CERTEZA), None)
+    if de_plugin:                                     # programa que veio de um plugin (ex.: Orion Viewer)
+        return abrir_programa_de_plugin(de_plugin)
+    if nota >= APPS.PARECIDO:
+        def confirmar_parecido():
+            APPS.aprender(nome, app)                  # da próxima vez já abre direto
+            return APPS.abrir(app)
+        return _confirmar(f"app:{app[0]}", f"Quer que eu abra o {app[1]}?", False, confirmar_parecido,
+                          "Ok, não abri nada.")
+    solto = _programa_solto(nome)
+    if solto:
+        return abrir_arquivo(str(solto))              # executável fora do Menu Iniciar: sempre pede confirmação
+    return f"Não achei nenhum programa parecido com '{nome}' neste PC."
+
+
+def _programa_solto(nome):
+    """Um .exe ou atalho nas pastas liberadas (jogos e programas que não se instalam)."""
+    alvo = _alvo_da_busca(nome)
+    if len(alvo) < 3:
+        return None
+    achados = [(n, c) for n, c in _varrer(list(_raizes().values()), alvo, 0.72, 8, 8)
+               if Path(c).suffix.lower() in (".exe", ".lnk")]
+    return Path(achados[0][1]) if achados else None
+
+
+def abrir_ou_focar(nome):
+    """Se o programa já está aberto, traz para a frente; senão abre."""
+    nota, app = APPS.achar(nome)
+    if app and nota >= APPS.CERTEZA:
+        try:
+            j = _achar_janela(app[0], parecido=0)
+            # uma aba do navegador com o nome do programa no título não é o programa aberto
+            so_aba = j and j[2] in ("msedge", "chrome", "firefox", "opera", "brave") and j[2].removeprefix("ms") not in app[0]
+            if j and not so_aba and controlar_janela("focar", app[0]) == "Pronto.":
+                return f"{app[1][:1].upper() + app[1][1:]} já estava aberto, trouxe para frente."
+        except Exception:
+            pass
+    return abrir_programa(nome)
 
 
 def abrir_site(url):
@@ -431,7 +500,58 @@ def pesquisar_web(consulta, onde="google"):
     return f"Pesquisando '{consulta}' no {onde}."
 
 
-def controlar_volume(acao, passos=5):
+def _volume_do_windows(nivel=None, mudo=None):
+    """Põe o volume num nível exato (0-100) e/ou liga/desliga o mudo, direto no Windows (sem apertar teclas).
+    Devolve o volume atual."""
+    import ctypes
+    from ctypes import wintypes
+
+    def guid(t):
+        return (ctypes.c_ubyte * 16).from_buffer_copy(uuid.UUID(t).bytes_le)
+
+    def chamar(obj, indice, *args):
+        """Chama um método da interface COM pela posição dele na tabela."""
+        tabela = ctypes.cast(obj, ctypes.POINTER(ctypes.POINTER(ctypes.c_void_p))).contents
+        tipos = [ctypes.c_void_p if not isinstance(a, (ctypes.c_float, ctypes.c_int, wintypes.DWORD)) else type(a) for a in args]
+        r = ctypes.WINFUNCTYPE(ctypes.c_long, ctypes.c_void_p, *tipos)(tabela[indice])(obj, *args)
+        if r < 0:
+            raise OSError(f"volume: erro {r & 0xFFFFFFFF:08X}")
+
+    ole = ctypes.OleDLL("ole32")
+    iniciou = ctypes.windll.ole32.CoInitializeEx(None, 0) in (0, 1)
+    abertos = []
+    try:
+        enum, aparelho, vol = ctypes.c_void_p(), ctypes.c_void_p(), ctypes.c_void_p()
+        ole.CoCreateInstance(guid("BCDE0395-E52F-467C-8E3D-C4579291692E"), None, 23,
+                             guid("A95664D2-9614-4F35-A746-DE8DB63617E6"), ctypes.byref(enum))
+        abertos.append(enum)
+        chamar(enum, 4, ctypes.c_int(0), ctypes.c_int(1), ctypes.addressof(aparelho))       # saída de som padrão
+        abertos.append(aparelho)
+        iid = guid("5CDF2C82-841E-4546-9722-0CF74078229A")
+        chamar(aparelho, 3, ctypes.addressof(iid), wintypes.DWORD(23), None, ctypes.addressof(vol))
+        abertos.append(vol)
+        if nivel is not None:
+            chamar(vol, 7, ctypes.c_float(max(0, min(100, nivel)) / 100), None)
+        if mudo is not None:
+            chamar(vol, 14, ctypes.c_int(1 if mudo else 0), None)
+        agora = ctypes.c_float()
+        chamar(vol, 9, ctypes.addressof(agora))
+        return round(agora.value * 100)
+    finally:
+        for obj in reversed(abertos):
+            chamar(obj, 2)                                                                  # Release
+        if iniciou:
+            ctypes.windll.ole32.CoUninitialize()
+
+
+def controlar_volume(acao, passos=5, nivel=None):
+    if acao == "definir" or (nivel is not None and acao != "mudo"):
+        nivel = max(0, min(100, int(float(nivel if nivel is not None else 50))))
+        _volume_do_windows(nivel, mudo=False if nivel else None)
+        return f"Volume em {nivel}%."
+    if acao == "desmutar":
+        _volume_do_windows(mudo=False)
+        return "Som ligado."
     import pyautogui
     teclas = {"aumentar": "volumeup", "diminuir": "volumedown", "mudo": "volumemute"}
     tecla = teclas.get(acao)
@@ -525,7 +645,7 @@ def _janelas():
     return res
 
 
-def _achar_janela(nome):
+def _achar_janela(nome, parecido=0.72):
     lista = _janelas()
     if not lista:
         return None
@@ -550,6 +670,15 @@ def _achar_janela(nome):
         for j in lista:
             if c in _compacto(j[2]) or c in _compacto(j[1]):
                 return j
+    if not parecido:
+        return None
+    # todas as palavras aparecem no título, mesmo escritas um pouco diferente ("AMD Adrenaline" = "AMD Software: Adrenalin")
+    partes = [p for p in alvo.split() if len(p) >= 3]
+    if len(partes) >= 2:
+        for j in lista:
+            titulo = _normalizar(j[1]).split() + [j[2]]
+            if all(any(p == w or (len(p) >= 5 and SequenceMatcher(None, p, w).ratio() >= 0.85) for w in titulo) for p in partes):
+                return j
     # nome parecido (o Whisper escreve "eterno" para Eternum, "discórdia" para Discord...)
     if len(c) >= 4:
         import difflib
@@ -564,7 +693,7 @@ def _achar_janela(nome):
                     r += 0.1                      # começa igual: bem provável que seja ele
                 if r > nota:
                     melhor, nota = j, r
-        if nota >= 0.72:
+        if nota >= parecido:
             log(f"janela parecida: '{nome_original_log(alvo)}' -> {melhor[2]} ({nota:.2f})")
             return melhor
     return None
@@ -586,7 +715,8 @@ def controlar_janela(acao, janela="atual"):
         ctypes, wintypes, u, k = _win()
     except Exception:
         return "Controle de janelas só funciona no Windows."
-    j = _achar_janela(janela)
+    # fechar a janela errada é pior: exige nome mais parecido
+    j = _achar_janela(janela, 0.82 if acao == "fechar" else 0.72)
     if not j:
         return f"Não achei janela com '{janela}'. {listar_janelas()}"
     hwnd, titulo, _ = j
@@ -803,7 +933,7 @@ def desligar_pc(acao="desligar", confirmado=False):
     pronto = (confirmado and PENDENTE_PC.get("acao") == acao and PENDENTE_PC.get("turno", TURNO) < TURNO)
     if not pronto:
         PENDENTE_PC.clear()
-        PENDENTE_PC.update(acao=acao, turno=TURNO)
+        PENDENTE_PC.update(acao=acao, turno=TURNO, quando=time.time())
         return (f"AINDA NÃO FEITO. Pergunte ao usuário exatamente: 'Tem certeza que quer {verbos[acao]} o PC? "
                 f"Salve o que estiver aberto.' e espere ele responder.")
     PENDENTE_PC.clear()
@@ -855,8 +985,14 @@ NAO = (r"(nao|nao quero|nao precisa|melhor nao|cancela|cancelar|deixa|deixa pra 
        r" resolucao| como estava| isso| deixa| deixa pra la| cancela| esquece| precisa| quero| mexe| apaga| muda)*")
 
 
+CONFIRMACAO_VALE = 90      # segundos: depois disso um "sim" solto não confirma mais nada
+
+
 def esperando_resposta():
     """True quando ele fez uma pergunta de sim/não e está esperando a resposta."""
+    for pendente in (PENDENTE_PC, PENDENTE_CFG, PENDENTE):
+        if pendente and time.time() - pendente.get("quando", 0) > CONFIRMACAO_VALE:
+            pendente.clear()
     return bool(PENDENTE_PC or PENDENTE_CFG or REVERTER or PENDENTE)
 
 
@@ -868,9 +1004,6 @@ def _resposta_confirmacao(t):
     if REVERTER:                                       # resolução nova esperando "mantém"
         return manter_resolucao() if sim else _reverter_resolucao(automatico=False)
     if PENDENTE_CFG:
-        if time.time() - PENDENTE_CFG.get("quando", 0) > 90:
-            PENDENTE_CFG.clear()
-            return None
         executar = PENDENTE_CFG.get("executar")
         if nao:
             msg = PENDENTE_CFG.get("cancelado") or "Ok, não mudei nada."
@@ -887,6 +1020,12 @@ def _resposta_confirmacao(t):
             return "Ok, não vou desligar nada."
         PENDENTE_PC["turno"] = -1                      # esta fala é a confirmação (já é a fala seguinte)
         return desligar_pc(acao, confirmado=True)
+    if PENDENTE:
+        if nao:
+            PENDENTE.clear()
+            return "Ok, não liberei a pasta."
+        PENDENTE["turno"] = -1
+        return adicionar_pasta(PENDENTE["caminho"], PENDENTE["apelido"], confirmado=True)
     return None
 
 
@@ -1353,16 +1492,16 @@ def adicionar_pasta(caminho, apelido="", confirmado=False):
               and PENDENTE.get("turno", TURNO) < TURNO)
     if not pronto:
         PENDENTE.clear()
-        PENDENTE.update(caminho=str(p), apelido=apelido, turno=TURNO)
+        PENDENTE.update(caminho=str(p), apelido=apelido, turno=TURNO, quando=time.time())
         print(f"   📁 Aguardando confirmação para liberar: {p}  (apelido: {apelido})")
-        return ("AINDA NÃO FOI ADICIONADA. Fale ao usuário exatamente: "
+        return ("AINDA NÃO FEITO. Pergunte ao usuário exatamente: "
                 f"'Vou liberar a pasta {p.name}, no caminho {_caminho_falado(p)}, com o apelido {apelido}. Tem certeza?' "
-                "Depois espere a resposta dele.")
+                "e espere ele responder.")
     extras = carregar_json(ARQ_PASTAS, {})
     extras[PENDENTE["apelido"]] = str(p)
     salvar_json(ARQ_PASTAS, extras)
     PENDENTE.clear()
-    return f"Pasta liberada: {p} (apelido '{apelido}')."
+    return f"Pronto, a pasta {p.name} está liberada."
 
 
 def remover_pasta(apelido):
@@ -1432,37 +1571,122 @@ def _compacto(texto):
     return re.sub(r"[^a-z0-9]", "", _normalizar(texto))
 
 
-def _nota_nome(alvo, nome_arquivo):
-    """0..1: o quanto o nome do arquivo parece com o que pediram.
+def _nota_nome(alvo, stem, cheio, comparador, limite):
+    """0..1: o quanto o nome do arquivo parece com o que pediram (tudo já compactado por _compacto).
     Ignora maiúsculas, acentos, espaços e símbolos ("relatorio vendas" ~ "RelatorioVendas.xlsx")."""
-    stem, cheio = _compacto(Path(nome_arquivo).stem), _compacto(nome_arquivo)
-    if not stem or not alvo:
+    if not stem:
         return 0.0
-    if alvo in (stem, cheio):
+    if alvo == stem or alvo == cheio:
         return 1.0
     if alvo in cheio:
         return 0.93
     if len(stem) >= 4 and stem in alvo:
         return 0.8
-    return max(SequenceMatcher(None, alvo, stem).ratio(), SequenceMatcher(None, alvo, cheio).ratio())
-
-
-def _varrer(bases, alvo, limite_nota, profundidade, segundos):
-    achados, inicio = [], time.time()
-    for base in bases:
-        if not base.exists():
+    melhor = 0.0
+    for nome in (stem, cheio):
+        # contas baratas primeiro: quase nenhum nome chega na comparação completa (que é a parte lenta)
+        if 2 * min(len(alvo), len(nome)) < limite * (len(alvo) + len(nome)):
             continue
-        for raiz, dirs, arqs in os.walk(base):
-            nivel = len(Path(raiz).relative_to(base).parts)
-            dirs[:] = [] if nivel >= profundidade else [
-                d for d in dirs if d.lower() not in PULAR_PASTAS and not d.startswith(("$", "."))]
-            for nome in arqs + dirs:
-                nota = _nota_nome(alvo, nome)
-                if nota >= limite_nota:
-                    achados.append((nota, str(Path(raiz) / nome)))
-            if time.time() - inicio > segundos:
-                break
-    achados.sort(key=lambda x: -x[0])
+        comparador.set_seq1(nome)
+        if comparador.real_quick_ratio() >= limite and comparador.quick_ratio() >= limite:
+            melhor = max(melhor, comparador.ratio())
+    return melhor
+
+
+class IndiceArquivos:
+    """Os nomes dos arquivos de um conjunto de pastas, na memória. Só guarda nomes, nunca o conteúdo.
+    Antes cada pedido andava pelo disco inteiro comparando nome por nome: 8 s, e ainda parava no meio."""
+    VALIDADE = 90          # segundos: mais velho que isso, atualiza em segundo plano depois de responder
+    VELHO = 3600           # mais velho que isso, atualiza antes de responder
+
+    def __init__(self):
+        self.trava = threading.Lock()
+        self.guardados = {}          # (pastas, profundidade) -> (quando, [(stem, cheio, pasta, nome)])
+        self.atualizando = set()
+
+    def esquecer(self):
+        """O próprio Orion criou, moveu ou renomeou algo: olha o disco de novo na próxima busca."""
+        self.guardados.clear()
+
+    def idade_minima(self):
+        return time.time() - max((q for q, _ in self.guardados.values()), default=0)
+
+    def _ler(self, bases, profundidade, segundos, devagar=False, pular=()):
+        itens, inicio, conta = [], time.time(), 0
+        vistas = {str(p).lower() for p in pular}      # pastas que não precisa olhar (e as repetidas)
+        pilha = [(str(b), 0) for b in reversed(bases)]
+        while pilha and time.time() - inicio < segundos:
+            pasta, nivel = pilha.pop()
+            if pasta.lower() in vistas:
+                continue
+            vistas.add(pasta.lower())
+            conta += 1
+            if devagar and conta % 40 == 0:
+                time.sleep(0.004)                     # deixa a animação e a voz respirarem
+            try:
+                with os.scandir(pasta) as entradas:
+                    for e in entradas:
+                        nome = e.name
+                        eh_pasta = e.is_dir(follow_symlinks=False)
+                        if eh_pasta and (nome.lower() in PULAR_PASTAS or nome[0] in "$."):
+                            continue
+                        base, ponto, ext = nome.rpartition(".")
+                        cheio = _compacto(nome)
+                        stem = cheio if eh_pasta or not ponto or not base else cheio[:len(cheio) - len(_compacto(ext))]
+                        itens.append((stem, cheio, pasta, nome))
+                        if eh_pasta and nivel < profundidade:
+                            pilha.append((e.path, nivel + 1))
+            except OSError:
+                continue
+        return itens
+
+    def nomes(self, bases, profundidade, segundos, novo=False, pular=()):
+        chave = (tuple(str(b) for b in bases), profundidade)
+        quando, itens = self.guardados.get(chave, (0, None))
+        idade = time.time() - quando
+        if itens is None or idade > self.VELHO or (novo and idade > 20):
+            with self.trava:
+                itens = self._ler(bases, profundidade, segundos, pular=pular)
+                self.guardados[chave] = (time.time(), itens)
+        elif idade > self.VALIDADE and not pular:
+            self.preparar(bases, profundidade)
+        return itens
+
+    def preparar(self, bases, profundidade):
+        """Lê as pastas em segundo plano."""
+        chave = (tuple(str(b) for b in bases), profundidade)
+        if chave in self.atualizando:
+            return
+        self.atualizando.add(chave)
+
+        def rodar():
+            try:
+                itens = self._ler(bases, profundidade, 60, devagar=True)
+                self.guardados[chave] = (time.time(), itens)
+            finally:
+                self.atualizando.discard(chave)
+        threading.Thread(target=rodar, daemon=True).start()
+
+
+INDICE = IndiceArquivos()
+
+
+def _varrer(bases, alvo, limite_nota, profundidade, segundos, pular=()):
+    bases = [b for b in bases if b.exists()]
+    if not alvo or not bases:
+        return []
+    for novo in (False, True):
+        comparador = SequenceMatcher(None, "", alvo, autojunk=False)
+        achados = []
+        for stem, cheio, pasta, nome in INDICE.nomes(bases, profundidade, segundos, novo, pular):
+            nota = _nota_nome(alvo, stem, cheio, comparador, limite_nota)
+            if nota >= limite_nota:
+                achados.append((nota, os.path.join(pasta, nome)))
+        achados.sort(key=lambda x: -x[0])
+        achados = [a for a in achados[:40] if os.path.exists(a[1])]
+        # achou bem: pronto. Senão pode ser um arquivo novo: olha o disco de novo
+        if achados and achados[0][0] >= 0.93:
+            break
     return achados
 
 
@@ -1486,7 +1710,7 @@ def procurar_arquivo(nome, pasta=""):
         return "Encontrados (o primeiro é o mais provável): " + "; ".join(lista)
     # fora das pastas liberadas: procura só pelos nomes, para poder oferecer liberar a pasta
     fora = {Path.home()} | {r.parent for r in _raizes().values()}
-    externos = [(n, c) for n, c in _varrer(sorted(fora), alvo, 0.8, 6, 8)
+    externos = [(n, c) for n, c in _varrer(sorted(fora), alvo, 0.8, 5, 4, pular=_raizes().values())
                 if not any(Path(c) == r or r in Path(c).parents for r in _raizes().values())]
     if externos:
         caminho = externos[0][1]
@@ -1525,12 +1749,17 @@ def abrir_arquivo(caminho, confirmado=False):
         return str(e)
     if not p.exists():
         return f"Não existe: {p}. Use procurar_arquivo."
-    if p.suffix.lower() in EXECUTAVEIS and not confirmado:
-        return (f"'{p.name}' é um executável. PERGUNTE ao usuário se ele confirma abrir; "
-                f"só chame de novo com confirmado=true depois que ele disser sim.")
-    os.startfile(str(p))
-    print(f"   📂 {p}")
-    return f"Abrindo {p.stem}."
+
+    def abrir():
+        os.startfile(str(p))
+        print(f"   📂 {p}")
+        return f"Abrindo {p.stem}."
+    if p.suffix.lower() in EXECUTAVEIS:
+        pergunta = _confirmar(f"exe:{p}", f"Achei o programa {p.stem} em {_lugar(p.parent)}. Quer que eu abra?", confirmado,
+                              abrir, "Ok, não abri.")
+        if pergunta:
+            return pergunta
+    return abrir()
 
 
 EXT_CODIGO = {".py", ".java", ".js", ".ts", ".c", ".cpp", ".cs", ".html", ".css", ".json", ".md", ".bat",
@@ -2007,7 +2236,7 @@ FUNCOES = {
     "esquecer_memoria": esquecer_memoria,
     "buscar_na_internet": buscar_na_internet,
     "repositorio_do_orion": repositorio_do_orion,
-    "abrir_programa": abrir_programa,
+    "abrir_programa": abrir_ou_focar,
     "abrir_site": abrir_site,
     "pesquisar_web": pesquisar_web,
     "controlar_volume": controlar_volume,
@@ -2056,7 +2285,8 @@ FERRAMENTAS = [
        {"fato": {"type": "string", "description": "Fato curto, ex: 'Gosta de café sem açúcar'"}}, ["fato"]),
     _f("esquecer_memoria", "Apaga fatos da memória que contenham o trecho.",
        {"trecho": {"type": "string"}}, ["trecho"]),
-    _f("abrir_programa", "Abre um programa do PC. Disponíveis: " + ", ".join(config.PROGRAMAS),
+    _f("abrir_programa", "Abre qualquer programa, jogo ou app instalado no PC pelo nome (aceita nome aproximado). "
+       "Um por chamada: para dois programas, chame duas vezes.",
        {"nome": {"type": "string"}}, ["nome"]),
     _f("abrir_site", "Abre um site no navegador.", {"url": {"type": "string"}}, ["url"]),
     _f("repositorio_do_orion", "Link do repositório do PRÓPRIO Orion no GitHub (o seu código). Copia o link; "
@@ -2068,8 +2298,9 @@ FERRAMENTAS = [
        "mostrar a pesquisa no navegador; para perguntas, responda você mesmo ou use buscar_na_internet.",
        {"consulta": {"type": "string"},
         "onde": {"type": "string", "enum": ["google", "youtube"]}}, ["consulta"]),
-    _f("controlar_volume", "Aumenta, diminui ou silencia o volume do PC.",
-       {"acao": {"type": "string", "enum": ["aumentar", "diminuir", "mudo"]},
+    _f("controlar_volume", "Volume do PC: aumentar, diminuir, mudo, desmutar, ou definir um valor exato (nivel 0-100).",
+       {"acao": {"type": "string", "enum": ["aumentar", "diminuir", "mudo", "desmutar", "definir"]},
+        "nivel": {"type": "integer", "description": "só para definir, ex: 30"},
         "passos": {"type": "integer", "description": "Cada passo = 2%. Padrão 5."}}, ["acao"]),
     _f("rodar_script", "Executa um script Python do usuário. Disponíveis: " + (", ".join(config.SCRIPTS) or "nenhum"),
        {"nome": {"type": "string"}}, ["nome"]),
@@ -2137,7 +2368,8 @@ FERRAMENTAS = [
     _f("abrir_no_vscode", "Abre um arquivo ou pasta no VS Code.", {"caminho": {"type": "string"}}, ["caminho"]),
     _f("arvore_projeto", "Mostra a estrutura de pastas/arquivos de um projeto.",
        {"caminho": {"type": "string"}, "profundidade": {"type": "integer"}}, ["caminho"]),
-    _f("criar_pasta", "Cria uma pasta (e subpastas).", {"caminho": {"type": "string"}}, ["caminho"]),
+    _f("criar_pasta", "Cria uma pasta (e subpastas).",
+       {"caminho": {"type": "string", "description": "Ex: 'area de trabalho/projetos'"}}, ["caminho"]),
     _f("escrever_arquivo", "Cria um arquivo de texto, sobrescreve (com backup) ou acrescenta texto no final.",
        {"caminho": {"type": "string", "description": "Ex: 'area de trabalho/lista.txt'"},
         "conteudo": {"type": "string"},
@@ -2168,7 +2400,8 @@ FERRAMENTAS = [
     _f("desfazer_arquivo", "Desfaz a última ação de arquivo (mover, copiar, renomear; apagados: abre a Lixeira).", {}, []),
     _f("procurar_pasta_no_pc", "Procura uma pasta pelo nome em todos os discos do PC (para achar o caminho antes de liberar).",
        {"nome": {"type": "string"}}, ["nome"]),
-    _f("adicionar_pasta", "Libera uma pasta nova para o assistente mexer. Exige confirmação do usuário em outra mensagem.",
+    _f("adicionar_pasta", "Dá permissão para o assistente mexer numa pasta que JÁ existe (não cria pasta: isso é criar_pasta). "
+       "Exige confirmação do usuário em outra mensagem.",
        {"caminho": {"type": "string", "description": "Caminho completo, ex: C:\\Users\\Voce\\Pictures"},
         "apelido": {"type": "string", "description": "Nome curto para a pasta, ex: 'imagens'"},
         "confirmado": {"type": "boolean", "description": "true só depois que o usuário respondeu que sim"}}, ["caminho"]),
@@ -2187,17 +2420,17 @@ GRUPOS = {
     "memoria": (r"esquec|memoria|o que (voce|vc) sabe", ["esquecer_memoria"]),
     "github": (r"github|git hub|repositorio|codigo fonte|seu codigo", ["repositorio_do_orion"]),
     "navegador": (r"pesquis|google|navegador|no youtube", ["pesquisar_web"]),
-    "midia": (r"volume|\bsom\b|mud[oa]\b|muta|pausa|play|proxim|anterior|tecla|atalho|print|minimiz|area de trabalho|"
+    "midia": (r"volume|\bsom\b|mud[oa]\b|muta|silenci|pausa|play|pula|proxim|anterior|tecla|atalho|print|minimiz|area de trabalho|"
               r"copia|cola|aba", ["controlar_volume", "atalho"]),
-    "abrir": (r"\b(abr[eai]|abrir|abra|executa|roda o|inicia)\b", ["procurar_arquivo", "abrir_arquivo"]),
+    "abrir": (r"\b(abr[eaio]|abrir|abriu|execut[ae]r?|rod[ae]r? o|inici[ae]r?)\b", ["procurar_arquivo", "abrir_arquivo"]),
     "log": (r"\blog\b|o que (voce|vc) (ouviu|fez)", []),
-    "janelas": (r"janela|foc|minimiz|maximiz|restaur|fech|frente|traz|digit|escrev|aberto|aberta|aba|monitor|tela|"
+    "janelas": (r"janela|foc|minimiz|maximiz|restaur|fech|encerr|frente|traz|digit|escrev|aberto|aberta|aba|monitor|tela|"
                 r"manda|move|joga|passa|primario|principal|secundario",
                 ["listar_janelas", "controlar_janela", "mover_janela_monitor", "digitar_texto"]),
     "arquivos": (r"arquiv|pasta|txt|\ble|\bler|leia|lend|cri|edit|document|download|area de trabalho|salv|lista|\.exe|\.\w{2,4}\b|codigo|main|projeto|"
                  r"mov|mova|transfer|copi|duplic|renome|nome d|planilha|celula|linha|desfaz",
                  ["procurar_arquivo", "listar_pasta", "abrir_arquivo", "ler_arquivo", "escrever_arquivo", "editar_arquivo",
-                  "editar_linhas", "editar_planilha", "mover_arquivo", "copiar_arquivo", "renomear_arquivo",
+                  "editar_linhas", "editar_planilha", "criar_pasta", "mover_arquivo", "copiar_arquivo", "renomear_arquivo",
                   "desfazer_arquivo"]),
     # apagar só vai para a IA quando a fala pede para apagar (nunca por engano num "abre")
     "apagar": (r"apag|delet|exclu|lixeira|jog(a|ue|ar) fora|remov", ["procurar_arquivo", "apagar_arquivo", "desfazer_arquivo"]),
@@ -2208,7 +2441,7 @@ GRUPOS = {
                 ["desligar_pc", "listar_monitores", "listar_resolucoes", "mudar_resolucao", "manter_resolucao",
                  "desfazer_resolucao", "tema_do_windows", "luz_noturna", "transparencia", "abrir_configuracao",
                  "papel_de_parede", "plano_de_energia"]),
-    "pastas": (r"liber|adicion|pasta|remov|permiss|acesso|pode mexer",
+    "pastas": (r"liber|adicion|remov.*pasta|quais pastas|que pastas|permiss|acesso|pode mexer",
                ["adicionar_pasta", "remover_pasta", "listar_pastas_liberadas", "procurar_pasta_no_pc"]),
     "scripts": (r"script|rod|execut|bloquei", ["rodar_script"]),
     "codigo": (r"codig|codar|program|script|python|java|\bpy\b|\.py|\.java|\.js|projeto|\brod|execut|compil|test|"
@@ -2375,11 +2608,12 @@ REGRAS_GRUPO_EXTRA = {}
 
 def _ferramentas_para(texto):
     norm = _normalizar(texto)
+    norm += " " + COMANDOS.arrumar(norm)       # "silencie" também conta como "muta", "pule" como "pula"...
     grupos = {"base"}
     for g, (padrao, _) in GRUPOS.items():
         if padrao and re.search(padrao, norm):
             grupos.add(g)
-    if grupos == {"base"} or len(norm.split()) <= 4:
+    if grupos == {"base"} or len(texto.split()) <= 4:
         grupos |= GRUPOS_ANTERIORES
     if PENDENTE_PC or PENDENTE_CFG or REVERTER:
         grupos.add("sistema")
@@ -2399,17 +2633,22 @@ def _registrar(texto, resposta):
 
 def comando_local(texto):
     """Comandos comuns resolvidos aqui mesmo, sem gastar nada da API."""
-    t = _normalizar(texto)
-    t = re.sub(r"\s+", " ", re.sub(r"\b(por favor|pra mim|para mim|ai)\b", "", t)).strip()
+    cru = " ".join(_normalizar(texto).split())
+    t = re.sub(r"\s+", " ", re.sub(r"\b(por favor|pra mim|para mim|ai)\b", "", cru)).strip()
     if esperando_resposta():
         resposta = _resposta_confirmacao(t)
         if resposta:
             return resposta
-    elif re.fullmatch(SIM, t) or re.fullmatch(NAO, t) or t in ("e", "ah", "hum", "uhum", "hmm", "ok obrigado"):
+    elif re.fullmatch(SIM, t) or re.fullmatch(NAO, t) or t in ("e", "ah", "hum", "uhum", "hmm", "ok obrigado", "certo",
+                                                               "entendi", "legal", "show", "ta", "massa", "otimo"):
         ultima = next((m.get("content") or "" for m in reversed(historico) if m.get("role") == "assistant"), "")
-        if not ultima.rstrip().endswith("?"):        # ele não perguntou nada: é só um "sim" solto (ou o som do jogo)
-            log(f"'{texto}' solto, sem pergunta pendente: ignorado")
+        # a IA às vezes fecha a pergunta com um "(responda sim para confirmar)" ou um emoji depois do "?"
+        fim = re.sub(r"(\s*\([^()]*\))+\s*$", "", ultima.rstrip())
+        fim = re.sub(r"[^\w?]+$", "", fim)
+        if not fim.endswith("?"):        # ele não perguntou nada: é só um "sim" solto (ou o som do jogo)
+            log("sim/não solto, sem pergunta pendente: ignorado")
             return "IGNORAR"
+    t = COMANDOS.arrumar(cru)            # "você pode abrir o X pra mim" -> "abre o x"
     if re.search(r"\b(seu|teu|do orion|o seu|o teu)\b.*\b(repositorio|github|git hub|codigo fonte|codigo)\b"
                  r"|\b(repositorio|github|git hub)\b.*\b(seu|teu|do orion)\b", t):
         return repositorio_do_orion(abrir=bool(re.match(r"(abre|abrir|abra|mostra|me mostra|entra)", t)))
@@ -2433,23 +2672,9 @@ def comando_local(texto):
         if re.fullmatch(r"(isso|isto|essa|esta|essa janela|esta janela|a janela|janela|ela|ele|aqui)", janela):
             janela = "atual"
         return mover_janela_monitor(janela, m.group(2))
-    m = re.fullmatch(r"(abre|abrir|abra|inicia|liga|abre ai) (o |a )?(.+)", t)
-    if m:
-        alvo = m.group(3).strip()
-        progs = {_normalizar(k).strip(): k for k in config.PROGRAMAS}
-        if alvo in progs:
-            try:
-                if _achar_janela(alvo) and controlar_janela("focar", alvo) == "Pronto.":
-                    return f"{progs[alvo].capitalize()} já estava aberto, trouxe para frente."
-            except Exception:
-                pass
-            return abrir_programa(progs[alvo])
-    if re.fullmatch(r"(aumenta|aumentar|sobe|subir) (o )?(volume|som)( um pouco)?", t):
-        return controlar_volume("aumentar")
-    if re.fullmatch(r"(diminui|diminuir|abaixa|abaixar|baixa) (o )?(volume|som)( um pouco)?", t):
-        return controlar_volume("diminuir")
-    if re.fullmatch(r"(muta|mutar|silencia|tira o som|desmuta|mudo)( o pc| o som)?", t):
-        return controlar_volume("mudo")
+    direto = COMANDOS.local(t, texto)
+    if direto:
+        return direto
     if re.fullmatch(r"(pausa|pausar|pause|despausa|continua|da play|play)( a| o)?( musica| video| midia)?", t):
         return atalho("pausar_continuar_midia")
     if re.fullmatch(r"(proxima|pula|pular|passa)( a)?( musica| faixa)?|proxima", t):
@@ -2492,14 +2717,28 @@ def _corrigir_transcricao(texto):
                    flags=re.I)
     texto = re.sub(rf"\b(pro|pra|para o|ao|no|o|com o|abre o|abrir o|abra o|chama o|usa o|usar o)\s+{_CLAUDE_ERRADO}\b",
                    lambda m: m.group(1) + " Claude", texto, flags=re.I)
-    return texto
+    return re.sub(r"\bqualquer ?(?:o )?c?lima\b|\bqual ?quer ?ima\b", "Qual o clima", texto, flags=re.I)
 
 
 PODE_IGNORAR = True     # False no primeiro comando depois de "Hey Orion" (aí a fala é com certeza com ele)
 
 
+_JA_PEDIU = [0]         # quantas vezes este pedido foi até a IA (para o log)
+MEXEM_EM_ARQUIVOS = {"escrever_arquivo", "criar_pasta", "mover_arquivo", "copiar_arquivo", "renomear_arquivo",
+                     "organizar_pasta", "desfazer_arquivo"}
+
+
 def perguntar(texto, pode_ignorar=True):
-    resposta = _perguntar(texto, pode_ignorar)
+    inicio, _JA_PEDIU[0] = time.time(), 0
+    try:
+        resposta = _perguntar(texto, pode_ignorar)
+    except Exception:
+        if historico and historico[-1]["role"] == "user":
+            historico.pop()                   # ficou sem resposta
+        raise
+    if pode_ignorar and not resposta.strip().upper().startswith("IGNORAR"):
+        log(f"COMANDO: {texto}")              # no modo conversa só anota depois de saber que era com ele
+    log(f"pensou em {time.time() - inicio:.2f}s ({f'{_JA_PEDIU[0]} ida(s) à IA' if _JA_PEDIU[0] else 'sem IA'})")
     if resposta and not resposta.strip().upper().startswith("IGNORAR"):
         EXTRAS.anotar_conversa(texto, resposta)
     return resposta
@@ -2510,9 +2749,11 @@ def _perguntar(texto, pode_ignorar=True):
     TURNO += 1
     PODE_IGNORAR = pode_ignorar
     texto = _corrigir_transcricao(texto)
-    log(f"COMANDO: {texto}")
+    if not pode_ignorar:
+        log(f"COMANDO: {texto}")
     local = comando_local(texto)
     if local:
+        local = COMANDOS.pergunta_pronta(local) or local
         print("   ⚡ resolvido sem IA")
         if local != "IGNORAR":
             _registrar(texto, local)
@@ -2526,13 +2767,20 @@ def _perguntar(texto, pode_ignorar=True):
     pesado = "codigo" in GRUPOS_ANTERIORES          # só código precisa de resposta longa (o Groq conta a reserva no limite)
     leve = not GRUPOS_ANTERIORES and len(texto) < 140
 
+    pedidos, feitos, ja_feito = COMANDOS.quantos_pedidos(texto), 0, {}
     for _ in range(8):  # até 8 rodadas de ferramentas (código: escreve, roda, corrige...)
+        _JA_PEDIU[0] += 1
         resp = chat(messages=msgs, tools=ferramentas, tool_choice="auto", temperature=0.5, _leve=leve,
                     max_tokens=config.MAX_TOKENS_RESPOSTA if pesado else (450 if leve else 800))
         m = resp["choices"][0]["message"]
         chamadas = m.get("tool_calls") or []
         if not chamadas:
             resposta = (m.get("content") or "").strip() or "Feito."
+            if ja_feito and resposta.upper().startswith("IGNORAR"):
+                resposta = " ".join(dict.fromkeys(ja_feito.values()))
+            if pode_ignorar and resposta.upper().startswith("IGNORAR"):
+                historico.pop()               # não era com ele: não guarda nem manda de contexto depois
+                return resposta
             if not pode_ignorar and resposta.upper().startswith("IGNORAR"):
                 resposta = "Não entendi direito, pode repetir?"
             historico.append({"role": "assistant", "content": resposta})
@@ -2543,17 +2791,29 @@ def _perguntar(texto, pode_ignorar=True):
         resultados = []
         for tc in chamadas:
             nome, argstr = tc["function"]["name"], tc["function"].get("arguments") or "{}"
-            try:
-                resultado = FUNCOES[nome](**_argumentos_validos(FUNCOES[nome], argstr))
-            except Exception as e:
-                resultado = f"Erro: {e}"
+            if (nome, argstr) in ja_feito and nome in SIMPLES:
+                resultado, repetiu = ja_feito[nome, argstr], True      # a IA pediu a mesma ação de novo: não repete
+            else:
+                repetiu = False
+                try:
+                    resultado = FUNCOES[nome](**_argumentos_validos(FUNCOES[nome], argstr))
+                except Exception as e:
+                    resultado = f"Erro: {e}"
+                if nome in MEXEM_EM_ARQUIVOS:
+                    INDICE.esquecer()
+                feitos += 1
             print(f"   ⚙ {nome}({argstr}) -> {resultado}")
             log(f"ferramenta {nome}({argstr}) -> {resultado}")
             msgs.append({"role": "tool", "tool_call_id": tc["id"], "content": str(resultado)})
             resultados.append((nome, str(resultado)))
+            ja_feito[nome, argstr] = str(resultado)
+        # pediu confirmação: a pergunta já vem pronta, não precisa da IA só para repetir
+        pergunta = next((p for p in (COMANDOS.pergunta_pronta(r) for _, r in resultados) if p), None)
         # se foram só ações simples e deram certo, responde aqui sem chamar a IA de novo
-        if all(n in SIMPLES and not any(f in r for f in FALHAS) for n, r in resultados):
-            resposta = " ".join(dict.fromkeys(r for _, r in resultados))
+        # (a não ser que ele tenha pedido mais coisas na mesma frase: "abre o X e aumenta o volume")
+        simples = all(n in SIMPLES and not any(f in r for f in FALHAS) for n, r in resultados)
+        if pergunta or (simples and (feitos >= pedidos or repetiu)):
+            resposta = pergunta or " ".join(dict.fromkeys(ja_feito.values()))
             historico.append({"role": "assistant", "content": resposta})
             salvar_json(ARQ_HISTORICO, historico)
             return resposta
@@ -2674,6 +2934,13 @@ class Porteiro:
             self.status = "indisponível (erro)"
             log(f"detector local indisponível: {e!r}")
 
+    # "Mintaka" não existe no vocabulário do detector: ele procura estas sequências, que têm o mesmo som
+    SOM_MINTAKA = ("mim taca", "minta cá", "minta ca", "mim tá cá", "min taca")
+    # palavras comuns parecidas, para ele ter o que escolher quando NÃO é o nome (também reduz os falsos "Orion")
+    ISCAS = ("minta", "minha", "minha taça", "minha tia", "menta", "mina", "me", "me taca", "me ataca", "cá", "cara", "a",
+             "isso", "que", "não", "vinte", "minha placa", "minha taxa", "eu", "você", "gente", "para", "para mim", "mano",
+             "em", "indica", "tá", "mim")
+
     ARQUIVOS_MODELO = ("final.mdl", "Gr.fst", "HCLr.fst", "ivector/final.ie")
 
     def _modelo_completo(self):
@@ -2709,23 +2976,28 @@ class Porteiro:
         """Lista de frases que ele procura (chamada de novo se você mudar o nome do assistente)."""
         if self.modelo is None:
             return
-        nomes = [n for n in {_normalizar(config.NOME_ASSISTENTE).strip(), "orion"} if n and self._conhece(n)]
+        nomes = [n for n in dict.fromkeys(["orion", _normalizar(config.NOME_ASSISTENTE).strip()]) if n and self._conhece(n)]
         if not nomes:
             self.gramatica = None
             self.status = f"indisponível (o detector não conhece o nome {config.NOME_ASSISTENTE})"
             return
         prefixos = [p for p in ("ei", "rei", "hei", "oi", "e") if self._conhece(p)]
-        frases = [f"{p} {n}" for p in prefixos for n in nomes] + nomes + ["[unk]"]
+        frases = [f"{p} {n}" for p in prefixos for n in nomes] + nomes
+        frases += [f"{p} {n}" for p in prefixos for n in self.SOM_MINTAKA] + [*self.SOM_MINTAKA, *self.ISCAS, "[unk]"]
         self.nomes, self.prefixos = nomes, prefixos
-        self.gramatica = json.dumps(frases)
+        self.gramatica = json.dumps(frases, ensure_ascii=False)      # o Vosk não entende \\u00e1 no lugar do á
         self.status = "ativo"
-        log(f"detector local ativo ({', '.join(nomes)})")
+        log(f"detector local ativo ({', '.join(nomes)}, mintaka)")
 
     def reconhecedor(self):
         return self.vosk.KaldiRecognizer(self.modelo, TAXA, self.gramatica) if self.pronto else None
 
+    def ouviu_mintaka(self, texto_local):
+        return any(f" {som} " in f" {texto_local or ''} " for som in self.SOM_MINTAKA)
+
     def nivel(self, texto_local):
-        """'forte' = ouviu "ei/rei/oi Orion"; 'fraco' = só "Orion"; None = não chamou."""
+        """'forte' = ouviu "ei/rei/oi Orion"; 'fraco' = só "Orion" ou o som de "Mintaka" (o Whisper precisa confirmar);
+        None = não chamou."""
         if texto_local is None:
             return None
         palavras = texto_local.split()
@@ -2733,7 +3005,7 @@ class Porteiro:
             if p in self.nomes:
                 # "e Orion" é fraco: pode ser "e o rio". Forte só com ei/rei/hei/oi.
                 return "forte" if i > 0 and palavras[i - 1] in ("ei", "rei", "hei", "oi") else "fraco"
-        return None
+        return "fraco" if self.ouviu_mintaka(texto_local) else None
 
 
 PORTEIRO = None   # criado pelo app (orion_app) ao iniciar
@@ -2823,6 +3095,8 @@ class Ouvido:
                             p = parcial
                         if p != parcial:
                             parcial, parcial_t = p, time.time()
+                            if PORTEIRO.nivel(p):              # chamou: já deixa as conexões abertas
+                                aquecer()
                 parou_palavras = rec is not None and parcial and time.time() - parcial_t > 1.4 and len(blocos) > 12
                 if silencio >= config.SILENCIO_PARA_PARAR or parou_palavras or len(blocos) * 0.1 > config.TEMPO_MAXIMO_FALA:
                     duracao = len(blocos) * 0.1 - silencio
@@ -2877,19 +3151,27 @@ ALUCINACOES = ("obrigado", "obrigada", "legendas pela comunidade", "amara.org", 
 IDIOMA_OUVIDO = ["portuguese"]   # idioma da última fala (o modo tradutor usa)
 
 
-def transcrever(wav, forcar=False, idioma="pt"):
-    """idioma=None: o Whisper descobre o idioma sozinho (modo tradutor)."""
+DICA_MINTAKA = "Ei, Mintaka. Ei, Orion."
+
+
+def transcrever(wav, forcar=False, idioma="pt", dica=""):
+    """idioma=None: o Whisper descobre o idioma sozinho (modo tradutor).
+    dica: como se escrevem os nomes próprios da fala (só usar quando o detector local já ouviu o nome)."""
     limite = uuid.uuid4().hex
     partes = []
     campos = [("model", config.MODELO_VOZ), ("response_format", "verbose_json"), ("temperature", "0")]
     if idioma:
         campos.append(("language", idioma))
+    if dica:
+        campos.append(("prompt", dica))
     for nome, valor in campos:
         partes.append(f'--{limite}\r\nContent-Disposition: form-data; name="{nome}"\r\n\r\n{valor}\r\n'.encode())
     partes.append(f'--{limite}\r\nContent-Disposition: form-data; name="file"; filename="fala.wav"\r\n'
                   f'Content-Type: audio/wav\r\n\r\n'.encode() + wav + b"\r\n")
     partes.append(f"--{limite}--\r\n".encode())
+    inicio = time.time()
     r = _requisicao("/audio/transcriptions", b"".join(partes), f"multipart/form-data; boundary={limite}")
+    demora = time.time() - inicio
     texto = (r.get("text") or "").strip()
     IDIOMA_OUVIDO[0] = (r.get("language") or ("portuguese" if idioma == "pt" else "")).lower()
     # descarta quando o próprio Whisper acha que não tinha fala (barulho, música, respiração)
@@ -2900,15 +3182,19 @@ def transcrever(wav, forcar=False, idioma="pt"):
         curto = " ".join(_normalizar(texto).split())
         curta_esperada = esperando_resposta() and (re.fullmatch(SIM, curto) or re.fullmatch(NAO, curto))
         if (sem_fala > 0.5 or confianca < -1.0) and separar_comando(texto) is None and not forcar and not curta_esperada:
-            log(f"descartado (ruído, sem_fala={sem_fala:.2f}, conf={confianca:.2f}): {texto}")
+            log(f"descartado (ruído, sem_fala={sem_fala:.2f}, conf={confianca:.2f})")
             return ""
     norm = _normalizar(texto).strip()
     palavras = norm.split()
+    if dica and palavras == _normalizar(dica).split():      # só repetiu a dica: não tinha fala de verdade
+        log("descartado (o Whisper repetiu a dica)")
+        return ""
     so_nomes = palavras and all(_e_nome(p) for p in palavras)   # "Orion. Orion. Orion."
     if not norm or ((norm in ALUCINACOES or so_nomes) and not forcar):
-        log(f"descartado (alucinação comum): {texto}")
+        log("descartado (alucinação comum)")
         return ""
-    log(f"ouvido: {texto}")
+    if demora > 1.5:
+        log(f"transcrição demorou {demora:.1f}s")
     return texto
 
 
@@ -2993,24 +3279,10 @@ def _pedacos_fala(texto):
 
 def _sintetizar(texto, arq):
     """Gera o mp3 e devolve também quando cada palavra começa/termina (para a animação seguir a voz)."""
-    import edge_tts
-
-    voz = VOZ_TEMP.get("voz") or config.VOZ
-
-    async def gerar():
-        try:
-            com = edge_tts.Communicate(texto, voz, rate=config.VELOCIDADE_VOZ, boundary="WordBoundary")
-        except TypeError:                                    # edge-tts antigo
-            com = edge_tts.Communicate(texto, voz, rate=config.VELOCIDADE_VOZ)
-        audio, palavras = bytearray(), []
-        async for parte in com.stream():
-            if parte["type"] == "audio":
-                audio += parte["data"]
-            elif parte["type"] == "WordBoundary":
-                palavras.append((parte["offset"] / 1e7, parte["duration"] / 1e7, parte.get("text", "")))
-        return audio, palavras
-    audio, palavras = asyncio.run(gerar())
-    Path(arq).write_bytes(bytes(audio))
+    audio, palavras = VOZ_RAPIDA.sintetizar(texto, VOZ_TEMP.get("voz") or config.VOZ, config.VELOCIDADE_VOZ)
+    if not audio:
+        raise RuntimeError("o servidor de voz não mandou áudio")
+    Path(arq).write_bytes(audio)
     return arq, palavras
 
 
@@ -3089,6 +3361,8 @@ def _falar(texto):
         for i, p in enumerate(pedacos):
             try:
                 fila.put((i, *_sintetizar(p, Path(f"{base}_{i}.mp3"))))
+                if i + 1 < len(pedacos):
+                    VOZ_RAPIDA.aquecer()             # conexão pronta para o próximo pedaço
             except Exception as e:
                 fila.put(e)
                 return
@@ -3160,9 +3434,10 @@ def _nomes_base():
 
 
 def _e_nome(p):
-    if p in config.PALAVRAS_ATIVACAO or p in _nomes_base():
+    if p in config.PALAVRAS_ATIVACAO or p in _nomes_base() or p in config.NOMES_EXATOS:
         return True
-    return len(p) >= 4 and any(SequenceMatcher(None, p, n).ratio() >= 0.72 for n in _nomes_base())
+    return len(p) >= 4 and any(SequenceMatcher(None, p, n).ratio() >= 0.72
+                               for n in _nomes_base() if n not in config.NOMES_EXATOS)
 
 
 # Palavras que NÃO são o nome mesmo parecendo (evita "e o rio", "ora bolas"...)
@@ -3196,7 +3471,9 @@ def separar_comando(texto):
         fraco = ant in prefixos
         livre = (i == 0 and config.ACEITAR_NOME_NO_INICIO) or not config.EXIGIR_HEY
         usadas = 0
-        if (forte and (_e_nome(p) or _soa_como_nome(p))) or ((fraco or livre) and _e_nome(p)):
+        if p in config.NOMES_EXATOS and (fraco or ant in ("em", "eai", "hein")):     # o Whisper escreve "Em Mintaka"
+            usadas = 1
+        elif (forte and (_e_nome(p) or _soa_como_nome(p))) or ((fraco or livre) and _e_nome(p)):
             usadas = 1
         elif (forte or ant == "e") and p in ("o", "oh", "ho") and i + 1 < n and palavras[i + 1] not in NAO_E_NOME \
                 and (_e_nome(p + palavras[i + 1]) or _soa_como_nome(p + palavras[i + 1])):   # "o Rion", "o Raios"
@@ -3207,7 +3484,7 @@ def separar_comando(texto):
         if not usadas:
             continue
         depois = n - (i + usadas)
-        nome_claro = p in config.PALAVRAS_ATIVACAO or p in _nomes_base()
+        nome_claro = p in config.PALAVRAS_ATIVACAO or p in _nomes_base() or p in config.NOMES_EXATOS
         if i <= limite or depois <= 1 or (forte and nome_claro):
             resto = (originais if len(originais) == len(palavras) else palavras)[i + usadas:]
             return " ".join(resto).strip(" ,.!?…")

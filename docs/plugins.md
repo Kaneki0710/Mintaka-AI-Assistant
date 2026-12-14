@@ -24,7 +24,7 @@ plugins/
 
 ## Temas da barra
 
-Um tema é só dado, sem código. Ele aparece em **Temas da barra**.
+O Orion já vem com temas prontos. Um plugin pode trazer outros: um tema é só dado, sem código, e aparece em **Temas da barra**.
 
 ```json
 {
@@ -36,7 +36,7 @@ Um tema é só dado, sem código. Ele aparece em **Temas da barra**.
 }
 ```
 
-`estilo` pode ser `mac`, `win11`, `win10` ou `classico`. As outras chaves são as mesmas opções da barra (veja os plugins `tema_nord` e `tema_github` como exemplo).
+`estilo` pode ser `mac`, `win11`, `win10` ou `classico`. As outras chaves são as mesmas opções da barra (veja exemplos em `barra/temas/temas.json`).
 
 ## Opções novas nas Configurações
 
@@ -51,7 +51,6 @@ Use `configuracoes` para pôr opções da barra na aba do seu plugin:
 
 - Sem `opcoes` vira um liga/desliga; com `opcoes` vira uma escolha.
 - Com `"proprio": true`, a opção volta ao padrão quando o plugin é desligado ou removido.
-- O plugin `dock_tools` é um exemplo completo.
 
 ## Comandos de voz
 

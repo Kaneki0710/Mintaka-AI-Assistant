@@ -1,5 +1,24 @@
 # Changelog
 
+## v1.1.0 (14/12/2026)
+**🗣️ Assistente**
+- **Pedidos comuns na hora:** abrir programas, mudar o volume e outros pedidos do dia a dia são resolvidos sem esperar a IA.
+- **Voz mais rápida:** nos nossos testes, começa a falar em cerca de 0,7 segundo (antes, 1,4).
+- **Nomes aproximados:** entende o programa mesmo se o nome não sair certinho.
+- **Achar arquivo pelo nome:** nos nossos testes, caiu de 8 a 18 segundos para cerca de 0,1.
+- **"Ei, Mintaka":** ele também atende por esse nome. É novidade e só foi testado com vozes sintéticas; "Hey Orion" continua igual.
+
+**🖥️ Barra de tarefas**
+- **Clique direito nas redes Wi-Fi** abre um menu com as opções da rede.
+- **"!" no ícone** quando o PC está conectado, mas sem internet.
+- **25 temas e as opções do Dock já vêm com o Orion:** não precisa mais instalar plugins para isso.
+
+**🖼️ Orion Viewer**
+- **Agora é um app separado.** Marque a caixinha no instalador do Orion ou baixe o instalador só dele.
+- **Tela inicial nova:** arquivos recentes, as pastas que você escolher, filtros e configurações próprias.
+- **Botões maiores** de minimizar, maximizar e fechar, alinhados com os outros.
+- **Corrigido:** imagem errada ao maximizar, faixa preta na tela cheia, sombra com linhas e um erro escondido ao fechar.
+
 ## v1.0.4 (10/12/2026)
 **Novidades**
 - 🔎 **Busca fixa na barra de título** das Configurações: clicar em qualquer ponto da caixa já funciona, e as páginas ficam logo abaixo dela

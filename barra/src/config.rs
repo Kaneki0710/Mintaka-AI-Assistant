@@ -67,9 +67,9 @@ pub struct Config {
     pub mac_ampliar: bool,        // estilo Dock: os ícones do dock crescem embaixo do mouse
     pub mac_ampliacao: f32,        // quanto crescem (1.2 a 2.2)
     pub dock_ocultar: bool,
-    pub dock_lado: String,         // estilo Dock: "baixo", "esquerda" ou "direita" (plugin Dock Customize)
-    pub dock_tela_toda: bool,
-    pub dock_sem_topo: bool,
+    pub dock_lado: String,         // estilo Dock: "baixo", "esquerda" ou "direita"
+    pub dock_tela_toda: bool,      // o fundo do dock vai de uma ponta à outra da tela
+    pub dock_sem_topo: bool,       // só o dock, sem a barra de cima
     pub monitores: String,         // barra/dock: "principal" ou "todos"
     pub topo_monitores: String,
     pub apps_por_monitor: bool,    // em todos os monitores: cada barra mostra só os apps abertos nela    // barra de cima do estilo Dock: "principal", "todos" ou "nenhum"       // estilo Dock: sem a barra de cima (só o dock)      // estilo Dock: o fundo do dock vai de uma ponta à outra da tela        // estilo Dock: o dock some e volta quando o mouse encosta embaixo

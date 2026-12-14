@@ -5,8 +5,8 @@
 
 use crate::sistema::{self, Rede, RedeWifi};
 use crate::tela::Tela;
-use crate::{abrir, misturar, w};
-use std::cell::RefCell;
+use crate::{abrir, contexto, misturar, w};
+use std::cell::{Cell, RefCell};
 use std::time::Instant;
 use windows_sys::Win32::Foundation::*;
 use windows_sys::Win32::Graphics::Gdi::*;
@@ -122,6 +122,7 @@ struct Painel {
 thread_local! {
     static PAINEL: RefCell<Option<Painel>> = const { RefCell::new(None) };
     static FECHOU: RefCell<Option<Instant>> = const { RefCell::new(None) };
+    static MENU_ABERTO: Cell<bool> = const { Cell::new(false) }; // menu de uma rede por cima do painel
 }
 
 const SOMBRA: i32 = 16;
@@ -132,6 +133,11 @@ const T_REDES: usize = 3;
 const WM_REDES: u32 = WM_APP + 21;
 const WM_BUSCA_FIM: u32 = WM_APP + 22;
 const WM_SENHA_FIM: u32 = WM_APP + 23;
+const WM_MENU_REDE: u32 = WM_APP + 24;
+const WM_FALHA_REDE: u32 = WM_APP + 25;
+
+/// Rede em que você clicou com o botão direito, o perfil salvo dela e onde abrir o menu.
+type PedidoMenu = (RedeWifi, Option<sistema::Perfil>, (i32, i32));
 
 fn com<R>(f: impl FnOnce(&mut Painel) -> R) -> Option<R> {
     PAINEL.with(|p| p.try_borrow_mut().ok().and_then(|mut g| g.as_mut().map(f)))
@@ -283,7 +289,7 @@ fn icone_wifi(r: &Rede, ligado: Option<bool>) -> &'static str {
         return "\u{EB55}";
     }
     if !r.wifi {
-        if r.internet { "\u{E839}" } else { "\u{EB55}" }
+        crate::desenho::painel_icone_rede(r)
     } else {
         sinal(r.sinal)
     }
@@ -420,7 +426,7 @@ impl Painel {
         let nome_wifi = if self.est.wifi == Some(false) { "Wi-Fi".to_string() } else if self.rede.wifi { self.rede.nome.clone() }
                         else if self.rede.internet { "Cabo de rede".into() } else { "Sem internet".into() };
         let mic_ligado = self.est.mic.map(|m| !m);
-        let sem_internet = self.est.tem_wifi && self.rede.wifi && !self.rede.internet && self.est.wifi != Some(false);
+        let sem_internet = self.est.tem_wifi && self.rede.wifi && self.rede.sem_internet() && self.est.wifi != Some(false);
         let tiles: Vec<(Item, &str, String, Option<bool>)> = [
             (Item::Wifi, icone_wifi(&self.rede, self.est.wifi), nome_wifi, self.est.wifi.or(Some(self.rede.wifi))),
             (Item::Bluetooth, "\u{E702}", "Bluetooth".into(), self.est.bt),
@@ -623,7 +629,7 @@ impl Painel {
                 t.caixa(rr.left as f32, rr.top as f32, rr.right as f32, rr.bottom as f32, self.px(6.0) as f32, 0xffffff, 0.06 * h);
             }
             t.texto(sinal(r.sinal), self.icones, RECT { left: rr.left + self.px(6.0), top: rr.top, right: rr.left + self.px(34.0), bottom: rr.bottom }, 1, self.cores.texto, ent);
-                let sem_net = r.conectada && !self.rede.internet;
+            let sem_net = r.conectada && !self.rede.internet;
             let sub = if r.conectada { if h > 0.3 { "Conectada · clique para desconectar" } else if sem_net { "Conectado, sem internet" } else { "Conectada" } }
                       else if r.perfil.is_empty() { if r.protegida { if h > 0.3 { "Clique para digitar a senha" } else { "Protegida" } } else { "Aberta" } }
                       else if h > 0.3 { "Clique para conectar" } else { "Salva" };
@@ -766,6 +772,136 @@ fn conectar_senha(hwnd: HWND) {
         let erro = Box::new(r.err());
         unsafe { PostMessageW(h as HWND, WM_SENHA_FIM, 0, Box::into_raw(erro) as isize) };
     });
+}
+
+/// Clique numa rede (ou "Conectar"/"Desconectar" no menu dela).
+fn usar_rede(hwnd: HWND, r: RedeWifi) {
+    let aviso = |t: String| { com(|p| { p.aviso = t; p.desenhar(); }); };
+    if r.conectada {
+        sistema::desconectar_wifi();
+        aviso(format!("Desconectado de {}", r.nome));
+    } else if !r.perfil.is_empty() {
+        let ok = sistema::conectar_wifi(&r.perfil);
+        aviso(if ok { format!("Conectando em {}…", r.nome) } else { format!("Não consegui conectar em {}", r.nome) });
+    } else if !sistema::sabe_conectar(&r) {
+        // WEP ou rede de empresa: só pelas configurações do Windows
+        unsafe { DestroyWindow(hwnd) };
+        abrir("ms-availablenetworks:");
+        return;
+    } else {
+        // rede nova: pede a senha aqui mesmo (rede aberta conecta direto)
+        let protegida = r.protegida;
+        com(|p| {
+            p.senha = Some(Senha { rede: r, texto: String::new(), ver: false, erro: String::new(), conectando: false });
+            p.hover = None;
+            p.desenhar();
+        });
+        if !protegida {
+            conectar_senha(hwnd);
+        }
+        return;
+    }
+    unsafe { SetTimer(hwnd, T_REDES, 2500, None) };
+}
+
+// itens do menu de uma rede
+const M_CONECTAR: usize = 1;
+const M_AUTOMATICA: usize = 2;
+const M_ESQUECER: usize = 3;
+const M_WINDOWS: usize = 4;
+
+/// Opções do botão direito numa rede: só as que servem para ela (`perfil` = rede salva neste PC).
+fn itens_da_rede(r: &RedeWifi, perfil: Option<sistema::Perfil>, internet: bool) -> Vec<contexto::Item> {
+    use contexto::Item as I;
+    let trava = |i: I, fixo: bool| if fixo { i.desligado() } else { i };
+    let info = |t: String, glifo| I::novo(0, &t, glifo).desligado();
+    let estado = if r.conectada { if internet { "Conectada" } else { "Conectada, sem internet" } }
+                 else if perfil.is_some() { "Salva" } else { "Nunca usada neste PC" };
+    let propriedades = vec![
+        info(format!("Estado: {estado}"), "\u{E946}"),
+        info(format!("Sinal: {}%", r.sinal), sinal(r.sinal)),
+        info(format!("Segurança: {}", sistema::nome_seguranca(r.auth)), "\u{E72E}"),
+        I::separador(),
+        I::novo(M_WINDOWS, "Abrir no Windows", "\u{E713}"),
+    ];
+    let mut v = vec![if r.conectada { I::novo(M_CONECTAR, "Desconectar", "\u{E711}") } else { I::novo(M_CONECTAR, "Conectar", "\u{E701}") }];
+    if let Some(p) = perfil {
+        v.push(trava(I::marca(M_AUTOMATICA, "Conectar automaticamente", p.automatica), p.fixo));
+    }
+    v.push(I::sub("Propriedades", "\u{E946}", propriedades));
+    if let Some(p) = perfil {
+        v.push(I::separador());
+        v.push(trava(I::novo(M_ESQUECER, "Esquecer esta rede", "\u{E74D}").perigoso(), p.fixo));
+    }
+    v
+}
+
+/// Menu no estilo da barra, por cima do painel. O painel perde o foco para o menu e mesmo assim continua
+/// aberto; só fecha se você clicou fora dos dois ou foi para outro programa. None = o painel fechou.
+fn menu_no_painel(hwnd: HWND, itens: Vec<contexto::Item>, (x, y): (i32, i32)) -> Option<usize> {
+    let est = com(|p| contexto::Estilo { fundo: p.cores.fundo, destaque: p.cores.destaque, texto: p.cores.texto, esc: p.esc })?;
+    MENU_ABERTO.with(|m| m.set(true));
+    let id = contexto::mostrar(hwnd, itens, x, y, est);
+    MENU_ABERTO.with(|m| m.set(false));
+    unsafe {
+        if IsWindow(hwnd) == 0 {
+            return None;
+        }
+        let mut p = POINT { x: 0, y: 0 };
+        let mut r: RECT = std::mem::zeroed();
+        GetCursorPos(&mut p);
+        GetWindowRect(hwnd, &mut r);
+        let apertado = [VK_LBUTTON, VK_RBUTTON, VK_MBUTTON].iter().any(|k| GetAsyncKeyState(*k as i32) as u16 & 0x8000 != 0);
+        let clicou_fora = apertado && PtInRect(&r, p) == 0;
+        let mut pid = 0u32;
+        let frente = GetForegroundWindow();
+        GetWindowThreadProcessId(frente, &mut pid);
+        let outro_app = frente != 0 && pid != windows_sys::Win32::System::Threading::GetCurrentProcessId();
+        if id == 0 && (clicou_fora || outro_app) {
+            DestroyWindow(hwnd);
+            return None;
+        }
+        SetForegroundWindow(hwnd);
+    }
+    Some(id)
+}
+
+/// Muda a rede salva numa thread e devolve a lista nova; se o Windows recusar, o painel mostra o motivo.
+fn mudar_rede(hwnd: HWND, falhou: String, f: impl FnOnce() -> bool + Send + 'static) {
+    let h = hwnd as isize;
+    std::thread::spawn(move || unsafe {
+        if f() {
+            PostMessageW(h as HWND, WM_REDES, 0, Box::into_raw(Box::new(sistema::redes_wifi())) as isize);
+        } else {
+            PostMessageW(h as HWND, WM_FALHA_REDE, 0, Box::into_raw(Box::new(falhou)) as isize);
+        }
+    });
+}
+
+/// Botão direito numa rede: o menu abre com o que a thread descobriu do perfil dela.
+fn menu_da_rede(hwnd: HWND, r: RedeWifi, perfil: Option<sistema::Perfil>, onde: (i32, i32)) {
+    use contexto::Item as I;
+    let internet = com(|p| p.rede.internet).unwrap_or(true);
+    let nome = r.nome.clone();
+    match menu_no_painel(hwnd, itens_da_rede(&r, perfil, internet), onde) {
+        Some(M_CONECTAR) => usar_rede(hwnd, r),
+        Some(M_AUTOMATICA) => {
+            let ligar = !perfil.is_some_and(|p| p.automatica);
+            mudar_rede(hwnd, format!("Não deu para mudar {nome}"), move || sistema::definir_automatica(&r.perfil, ligar));
+        }
+        Some(M_ESQUECER) => {
+            let certeza = vec![I::aviso(&format!("Esquecer {nome}?"), "Para usar de novo, vai precisar da senha", "\u{E701}"),
+                               I::novo(1, "Esquecer", "\u{E74D}").perigoso(), I::novo(2, "Cancelar", "\u{E711}")];
+            if menu_no_painel(hwnd, certeza, onde) == Some(1) {
+                mudar_rede(hwnd, format!("Não deu para esquecer {nome}"), move || sistema::esquecer_rede(&r.perfil));
+            }
+        }
+        Some(M_WINDOWS) => {
+            unsafe { DestroyWindow(hwnd) };
+            abrir("ms-settings:network-wifi");
+        }
+        _ => {}
+    }
 }
 
 fn animar(hwnd: HWND) {
@@ -1021,30 +1157,7 @@ unsafe fn proc_painel_dentro(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LR
                 Some(Item::Rede(i)) => {
                     let rede = com(|p| p.est.redes.get(i).cloned()).flatten();
                     if let Some(r) = rede {
-                        if r.conectada {
-                            sistema::desconectar_wifi();
-                            aviso(format!("Desconectado de {}", r.nome));
-                        } else if !r.perfil.is_empty() {
-                            let ok = sistema::conectar_wifi(&r.perfil);
-                            aviso(if ok { format!("Conectando em {}…", r.nome) } else { format!("Não consegui conectar em {}", r.nome) });
-                        } else if !sistema::sabe_conectar(&r) {
-                            // WEP ou rede de empresa: só pelas configurações do Windows
-                            DestroyWindow(hwnd);
-                            abrir("ms-availablenetworks:");
-                            return 0;
-                        } else {
-                            // rede nova: pede a senha aqui mesmo (rede aberta conecta direto)
-                            com(|p| {
-                                p.senha = Some(Senha { rede: r.clone(), texto: String::new(), ver: false, erro: String::new(), conectando: false });
-                                p.hover = None;
-                                p.desenhar();
-                            });
-                            if !r.protegida {
-                                conectar_senha(hwnd);
-                            }
-                            return 0;
-                        }
-                        SetTimer(hwnd, T_REDES, 2500, None);
+                        usar_rede(hwnd, r);
                     }
                 }
                 Some(Item::MaisWifi) => {
@@ -1123,6 +1236,38 @@ unsafe fn proc_painel_dentro(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LR
             }
             0
         }
+        WM_RBUTTONUP => {
+            let (x, y) = xy();
+            let rede = com(|p| match p.item_em(x, y) { Some(Item::Rede(i)) => p.est.redes.get(i).cloned(), _ => None }).flatten();
+            if let Some(r) = rede {
+                let mut onde = POINT { x, y };
+                ClientToScreen(hwnd, &mut onde);
+                let h = hwnd as isize;
+                // ler o perfil pergunta ao serviço de Wi-Fi: numa thread, e o menu abre quando a resposta chega
+                std::thread::spawn(move || {
+                    let perfil = if r.perfil.is_empty() { None } else { sistema::perfil_rede(&r.perfil) };
+                    let pedido: Box<PedidoMenu> = Box::new((r, perfil, (onde.x, onde.y)));
+                    unsafe { PostMessageW(h as HWND, WM_MENU_REDE, 0, Box::into_raw(pedido) as isize) };
+                });
+            }
+            0
+        }
+        WM_MENU_REDE => {
+            let (r, perfil, onde) = *Box::from_raw(lp as *mut PedidoMenu);
+            if !MENU_ABERTO.with(|m| m.get()) {
+                menu_da_rede(hwnd, r, perfil, onde);
+            }
+            0
+        }
+        WM_FALHA_REDE => {
+            let texto = *Box::from_raw(lp as *mut String);
+            let mut p = POINT { x: 0, y: 0 };
+            GetCursorPos(&mut p);
+            if !MENU_ABERTO.with(|m| m.get()) {
+                menu_no_painel(hwnd, vec![contexto::Item::aviso(&texto, "O Windows não deixou fazer essa mudança", "\u{E7BA}")], (p.x, p.y));
+            }
+            0
+        }
         WM_MOUSEWHEEL => {
             let delta = ((wp >> 16) & 0xffff) as i16 as i32;
             com(|p| {
@@ -1145,7 +1290,7 @@ unsafe fn proc_painel_dentro(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LR
             0
         }
         WM_ACTIVATE => {
-            if (wp & 0xffff) == 0 {
+            if (wp & 0xffff) == 0 && !MENU_ABERTO.with(|m| m.get()) {
                 DestroyWindow(hwnd); // clicou fora: fecha, igual ao Windows
             }
             0

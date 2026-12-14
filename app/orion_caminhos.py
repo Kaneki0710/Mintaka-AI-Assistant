@@ -15,7 +15,7 @@ pasta principal para dados/ e guarda os arquivos velhos em _versao_antiga/.
 import shutil
 from pathlib import Path
 
-VERSAO = "1.0.4"   # muda a cada lançamento (o instalador usa o mesmo número)
+VERSAO = "1.1.0"   # muda a cada lançamento (o instalador usa o mesmo número)
 REPOSITORIO = "https://github.com/Kaneki0710/Orion-AI-Assistant"   # código aberto do Orion
 
 APP = Path(__file__).resolve().parent

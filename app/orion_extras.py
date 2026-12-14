@@ -1251,7 +1251,8 @@ def verificar_atualizacao():
 
 def _instalar_atualizacao(r):
     J = _J()
-    asset = next((a for a in r.get("assets", []) if a["name"].lower().endswith(".exe")), None)
+    # a versão também traz o instalador só do Viewer: esse não serve para atualizar o Orion
+    asset = next((a for a in r.get("assets", []) if a["name"].lower().endswith(".exe") and "viewer" not in a["name"].lower()), None)
     if not asset:
         return "A versão nova não tem instalador para baixar. Abra o GitHub do Orion para baixar."
     destino = Path(tempfile.gettempdir()) / asset["name"]

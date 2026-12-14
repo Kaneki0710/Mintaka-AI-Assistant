@@ -1,4 +1,6 @@
-// Instalador do Orion AI Assistant.
+// Instalador do Orion e do Orion Viewer. O mesmo arquivo é compilado duas vezes (build_instalador.py):
+//   SO_VIEWER=0: instalador principal, com a caixinha "instalar também o Viewer"
+//   SO_VIEWER=1: instalador só do Viewer
 // - Instala/atualiza (nunca mexe na pasta dados/ do usuário)
 // - Verifica o Python e oferece instalar
 // - Atalhos (Menu Iniciar, Área de Trabalho, abrir com o Windows)
@@ -16,23 +18,58 @@
 #include <shlwapi.h>
 #include <gdiplus.h>
 
+#include "nomes.h"                       // nomes que aparecem para o usuário
+
 #ifndef VERSAO
 #define VERSAO L"0.0.0"
 #endif
-#define NOME L"Orion AI Assistant"
-#define CHAVE_REG L"Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\OrionAIAssistant"
-#define EDITOR L"Kaneki0710"
+#ifndef VERSAO_VIEWER
+#define VERSAO_VIEWER L"0.0.0"
+#endif
+#ifndef SO_VIEWER
+#define SO_VIEWER 0
+#endif
+#if SO_VIEWER
+#define PRODUTO NOME_VIEWER
+#define PRODUTO_CURTO NOME_VIEWER
+#define VERSAO_PRODUTO VERSAO_VIEWER
+#else
+#define PRODUTO NOME
+#define PRODUTO_CURTO NOME_CURTO
+#define VERSAO_PRODUTO VERSAO
+#endif
 
-enum { ID_PASTA = 101, ID_PROCURAR, ID_DESKTOP, ID_INICIO, ID_ABRIR, ID_INSTALAR, ID_CANCELAR };
+// Identidade: NUNCA muda com o nome. É por aqui que uma versão nova acha a antiga, atualiza no lugar e guarda tudo.
+#define CHAVE_REG L"Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\OrionAIAssistant"
+#define CHAVE_VIEWER L"Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\OrionViewer"
+#define DADOS_VIEWER L"Orion Viewer"     // configurações do Viewer, em %LOCALAPPDATA% (igual a viewer/src/dados.rs)
+#define EXE_VIEWER L"orion_viewer.exe"
+#define EDITOR L"Kaneki0710"
+// Nomes já usados nas pastas e nos atalhos, para achar e trocar pelos de nomes.h.
+#define ANTIGO_ORION L"Orion AI Assistant"
+#define ANTIGO_VIEWER L"Orion Viewer"
+#define ANTIGO_INICIO L"Orion"
 
 static HWND hJan;
 // estado da tela (tudo é desenhado à mão, sem controles do Windows)
 static wchar_t g_pasta[MAX_PATH * 2], g_status[300], g_python[MAX_PATH * 3], g_exe[MAX_PATH * 2], g_dirpasta[MAX_PATH * 2];
 static int g_desk = 1, g_inicio = 0, g_abrir = 1, g_progresso = -1, g_ocupado = 0, g_fim = 0, g_python_ok = 0;
+static int g_viewer = SO_VIEWER;
 static void repintar(void);
 static int dpi = 96;
 static wchar_t pythonAchado[MAX_PATH * 2];
 static int atualizacao = 0;
+
+// Testes: com a variável ORION_TESTE=<pasta>, atalhos e registro vão para lugares separados (a pasta e
+// HKCU\\Software\\OrionTeste) e nada do Orion de verdade é fechado ou trocado.
+static wchar_t g_teste[MAX_PATH] = L"";
+
+static int separar_teste(void) {
+    HKEY k;
+    if (!GetEnvironmentVariableW(L"ORION_TESTE", g_teste, MAX_PATH)) return 1;
+    if (RegCreateKeyW(HKEY_CURRENT_USER, L"Software\\OrionTeste", &k) != ERROR_SUCCESS) return 0;
+    return RegOverridePredefKey(HKEY_CURRENT_USER, k) == ERROR_SUCCESS;
+}
 
 static int S(int v) { return MulDiv(v, dpi, 96); }
 
@@ -94,9 +131,10 @@ static int rodar_e_esperar(wchar_t *linha, DWORD flags) {
 }
 
 static int garantir_python(void) {
+    if (SO_VIEWER || g_teste[0]) return 1;                   // o Viewer não usa Python
     if (pythonAchado[0] || achar_python(pythonAchado)) return 1;
     int r = MessageBoxW(hJan,
-        L"O Orion precisa do Python (gratuito) e n\u00e3o achei ele neste PC.\n\n"
+        L"O " NOME_CURTO L" precisa do Python (gratuito) e n\u00e3o achei ele neste PC.\n\n"
         L"Sim \u2014 instalar o Python agora, automaticamente\n"
         L"N\u00e3o \u2014 abrir o site python.org para eu instalar e continuar mesmo assim\n"
         L"Cancelar \u2014 parar a instala\u00e7\u00e3o",
@@ -112,7 +150,7 @@ static int garantir_python(void) {
     int codigo = rodar_e_esperar(cmd, CREATE_NEW_CONSOLE);
     if (codigo == -1) {
         MessageBoxW(hJan, L"N\u00e3o consegui instalar automaticamente (o winget n\u00e3o est\u00e1 dispon\u00edvel).\n"
-                          L"Vou abrir o site do Python: instale e depois abra o Orion.", L"Instalar " NOME, MB_ICONWARNING);
+                          L"Vou abrir o site do Python: instale e depois abra o " NOME_CURTO L".", L"Instalar " NOME, MB_ICONWARNING);
         ShellExecuteW(hJan, L"open", L"https://www.python.org/downloads/", NULL, NULL, SW_SHOWNORMAL);
     }
     atualizar_status_python();
@@ -166,7 +204,11 @@ static int escrever_arquivo(const wchar_t *alvo, const BYTE *dados, DWORD tam) {
 }
 
 // formato: u32 quantidade; para cada arquivo: u16 tamanho_nome, nome UTF-16, u32 tamanho, bytes
-static int extrair(const wchar_t *destino, wchar_t *erro) {
+// Os arquivos do Viewer vêm com "@viewer\\" na frente do nome e vão para a pasta dele (viewer = 1).
+#define PREFIXO L"@viewer\\"
+static DWORD bytesExtraidos = 0;
+static int extrair(const wchar_t *destino, int viewer, wchar_t *erro) {
+    bytesExtraidos = 0;
     BYTE *c = pacote, *fim = pacote + tamPacote;
     DWORD n = *(DWORD *)c; c += 4;
     for (DWORD i = 0; i < n; i++) {
@@ -177,12 +219,31 @@ static int extrair(const wchar_t *destino, wchar_t *erro) {
         memcpy(rel, c, len * 2); rel[len] = 0; c += len * 2;
         DWORD tam = *(DWORD *)c; c += 4;
         if (c + tam > fim) return 0;
+        size_t np = wcslen(PREFIXO);
+        int do_viewer = wcsncmp(rel, PREFIXO, np) == 0;
+        if (do_viewer != viewer) { c += tam; continue; }
         wchar_t alvo[MAX_PATH * 2];
-        swprintf(alvo, MAX_PATH * 2, L"%ls\\%ls", destino, rel);
+        swprintf(alvo, MAX_PATH * 2, L"%ls\\%ls", destino, rel + (do_viewer ? np : 0));
+        bytesExtraidos += tam;
         if (!escrever_arquivo(alvo, c, tam)) { swprintf(erro, MAX_PATH * 3, L"N\u00e3o consegui gravar:\n%ls", alvo); return 0; }
         c += tam;
     }
     return 1;
+}
+
+// Desinstalador = este .exe sem o pacote grudado (só o programa, uns 300 KB).
+static void criar_desinstalador(const wchar_t *pasta) {
+    wchar_t eu[MAX_PATH], t[MAX_PATH * 2];
+    GetModuleFileNameW(NULL, eu, MAX_PATH);
+    swprintf(t, MAX_PATH * 2, L"%ls\\Desinstalar.exe", pasta);
+    if (_wcsicmp(eu, t) == 0) return;
+    HANDLE h = CreateFileW(eu, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, 0, NULL);
+    if (h == INVALID_HANDLE_VALUE) return;
+    DWORD tam = GetFileSize(h, NULL) - 12 - tamPacote, lidos = 0;
+    BYTE *b = (BYTE *)HeapAlloc(GetProcessHeap(), 0, tam);
+    if (b && ReadFile(h, b, tam, &lidos, NULL) && lidos == tam) escrever_arquivo(t, b, tam);
+    if (b) HeapFree(GetProcessHeap(), 0, b);
+    CloseHandle(h);
 }
 
 // ---------------- Orion rodando ----------------
@@ -195,6 +256,7 @@ static void fechar_barra(void) {
 }
 
 static void fechar_orion(const wchar_t *pasta) {
+    if (g_teste[0]) return;
     fechar_barra();
     wchar_t arq[MAX_PATH * 2];
     char txt[32] = "";
@@ -219,14 +281,14 @@ static void fechar_orion(const wchar_t *pasta) {
 }
 
 // ---------------- atalhos ----------------
-static int criar_atalho(const wchar_t *lnk, const wchar_t *alvo, const wchar_t *pasta) {
+static int criar_atalho(const wchar_t *lnk, const wchar_t *alvo, const wchar_t *pasta, const wchar_t *descricao) {
     IShellLinkW *sl = NULL;
     IPersistFile *pf = NULL;
     int ok = 0;
     if (FAILED(CoCreateInstance(&CLSID_ShellLink, NULL, CLSCTX_INPROC_SERVER, &IID_IShellLinkW, (void **)&sl))) return 0;
     sl->lpVtbl->SetPath(sl, alvo);
     sl->lpVtbl->SetWorkingDirectory(sl, pasta);
-    sl->lpVtbl->SetDescription(sl, L"Orion - assistente de voz");
+    sl->lpVtbl->SetDescription(sl, descricao);
     sl->lpVtbl->SetIconLocation(sl, alvo, 0);
     if (SUCCEEDED(sl->lpVtbl->QueryInterface(sl, &IID_IPersistFile, (void **)&pf))) {
         ok = SUCCEEDED(pf->lpVtbl->Save(pf, lnk, TRUE));
@@ -239,6 +301,13 @@ static int criar_atalho(const wchar_t *lnk, const wchar_t *alvo, const wchar_t *
 static void caminho_conhecido(REFKNOWNFOLDERID id, const wchar_t *nome, wchar_t *saida) {
     PWSTR p = NULL;
     saida[0] = 0;
+    if (g_teste[0]) {
+        const wchar_t *sub = IsEqualGUID(id, &FOLDERID_Desktop) ? L"Desktop" : IsEqualGUID(id, &FOLDERID_Startup) ? L"Startup" : L"Programs";
+        swprintf(saida, MAX_PATH * 2, L"%ls\\%ls", g_teste, sub);
+        SHCreateDirectoryExW(NULL, saida, NULL);
+        swprintf(saida, MAX_PATH * 2, L"%ls\\%ls\\%ls", g_teste, sub, nome);
+        return;
+    }
     if (SUCCEEDED(SHGetKnownFolderPath(id, 0, NULL, &p))) {
         swprintf(saida, MAX_PATH * 2, L"%ls\\%ls", p, nome);
         CoTaskMemFree(p);
@@ -249,32 +318,30 @@ static void caminho_conhecido(REFKNOWNFOLDERID id, const wchar_t *nome, wchar_t 
 static void reg_texto(HKEY k, const wchar_t *nome, const wchar_t *valor) {
     RegSetValueExW(k, nome, 0, REG_SZ, (const BYTE *)valor, (DWORD)((wcslen(valor) + 1) * sizeof(wchar_t)));
 }
-static void registrar(const wchar_t *pasta) {
+static void registrar(const wchar_t *chave, const wchar_t *nome, const wchar_t *versao, const wchar_t *pasta, const wchar_t *exe) {
     HKEY k;
     wchar_t tmp[MAX_PATH * 2];
-    if (RegCreateKeyExW(HKEY_CURRENT_USER, CHAVE_REG, 0, NULL, 0, KEY_WRITE, NULL, &k, NULL) != ERROR_SUCCESS) return;
-    reg_texto(k, L"DisplayName", NOME);
-    reg_texto(k, L"DisplayVersion", VERSAO);
+    if (RegCreateKeyExW(HKEY_CURRENT_USER, chave, 0, NULL, 0, KEY_WRITE, NULL, &k, NULL) != ERROR_SUCCESS) return;
+    reg_texto(k, L"DisplayName", nome);
+    reg_texto(k, L"DisplayVersion", versao);
     reg_texto(k, L"Publisher", EDITOR);
     reg_texto(k, L"InstallLocation", pasta);
     swprintf(tmp, MAX_PATH * 2, L"\"%ls\\Desinstalar.exe\"", pasta);
     reg_texto(k, L"UninstallString", tmp);
-    swprintf(tmp, MAX_PATH * 2, L"%ls\\Orion.exe", pasta);
+    swprintf(tmp, MAX_PATH * 2, L"%ls\\%ls", pasta, exe);
     reg_texto(k, L"DisplayIcon", tmp);
-    reg_texto(k, L"URLInfoAbout", L"https://github.com/Kaneki0710/Orion-AI-Assistant");
-    DWORD um = 1, tamanho = tamPacote / 1024 + 1;
+    reg_texto(k, L"URLInfoAbout", LINK);
+    DWORD um = 1, tamanho = bytesExtraidos / 1024 + 1;
     RegSetValueExW(k, L"NoModify", 0, REG_DWORD, (BYTE *)&um, 4);
     RegSetValueExW(k, L"NoRepair", 0, REG_DWORD, (BYTE *)&um, 4);
     RegSetValueExW(k, L"EstimatedSize", 0, REG_DWORD, (BYTE *)&tamanho, 4);
     RegCloseKey(k);
 }
-static int pasta_registrada(wchar_t *saida) {
-    HKEY k;
-    DWORD tam = MAX_PATH * 2 * sizeof(wchar_t), tipo = 0;
-    if (RegOpenKeyExW(HKEY_CURRENT_USER, CHAVE_REG, 0, KEY_READ, &k) != ERROR_SUCCESS) return 0;
-    LONG r = RegQueryValueExW(k, L"InstallLocation", NULL, &tipo, (BYTE *)saida, &tam);
-    RegCloseKey(k);
-    return r == ERROR_SUCCESS && tipo == REG_SZ && saida[0];
+// Lê um texto do registro (nome = NULL: o valor padrão da chave). saida: MAX_PATH * 2 letras.
+static int ler_reg(const wchar_t *chave, const wchar_t *nome, wchar_t *saida) {
+    DWORD tam = MAX_PATH * 2 * sizeof(wchar_t);
+    saida[0] = 0;
+    return RegGetValueW(HKEY_CURRENT_USER, chave, nome, RRF_RT_REG_SZ, NULL, saida, &tam) == ERROR_SUCCESS && saida[0];
 }
 
 static int parece_orion(const wchar_t *pasta) {
@@ -283,6 +350,27 @@ static int parece_orion(const wchar_t *pasta) {
     if (existe_arquivo(t)) return 1;
     swprintf(t, MAX_PATH * 2, L"%ls\\Orion.exe", pasta);
     return existe_arquivo(t);
+}
+
+static int parece_viewer(const wchar_t *pasta) {
+    wchar_t t[MAX_PATH * 2];
+    swprintf(t, MAX_PATH * 2, L"%ls\\" EXE_VIEWER, pasta);
+    return existe_arquivo(t);
+}
+
+// Onde fica (ou vai ficar) um programa: a pasta da instalação anterior ou a padrão. Devolve 1 se já está instalado.
+static int pasta_do_programa(int viewer, wchar_t *saida) {
+    if (ler_reg(viewer ? CHAVE_VIEWER : CHAVE_REG, L"InstallLocation", saida) && (viewer ? parece_viewer(saida) : parece_orion(saida))) return 1;
+    // sem registro: procura na pasta padrão de agora e na do nome antigo, para não criar uma segunda cópia
+    const wchar_t *nomes[2] = { viewer ? PASTA_VIEWER : PASTA_ORION, viewer ? ANTIGO_VIEWER : ANTIGO_ORION };
+    wchar_t local[MAX_PATH];
+    ExpandEnvironmentStringsW(L"%LOCALAPPDATA%\\Programs", local, MAX_PATH);
+    for (int i = 0; i < 2; i++) {
+        swprintf(saida, MAX_PATH * 2, L"%ls\\%ls", local, nomes[i]);
+        if (viewer ? parece_viewer(saida) : parece_orion(saida)) return 1;
+    }
+    swprintf(saida, MAX_PATH * 2, L"%ls\\%ls", local, nomes[0]);
+    return 0;
 }
 
 // ---------------- apagar (só o que é do Orion) ----------------
@@ -297,53 +385,193 @@ static void apagar(const wchar_t *caminho) {
     SHFileOperationW(&op);
 }
 
-// ---------------- instalar ----------------
+// ---------------- Viewer ----------------
 static void passo(int pct, const wchar_t *txt) { g_progresso = pct; if (txt) wcscpy(g_status, txt); repintar(); }
+
+// O Viewer já foi um plugin do Orion (plugins\\orion_viewer). Guarda em `lista` as cópias que existem: a que está
+// no "Abrir com", a do Orion instalado e a da pasta que está sendo atualizada.
+#define MAX_VELHOS 4
+static int plugins_antigos(const wchar_t *pastaOrion, wchar_t lista[MAX_VELHOS][MAX_PATH * 2]) {
+    static const wchar_t FIM[] = L"\\plugins\\orion_viewer";
+    wchar_t cand[MAX_VELHOS][MAX_PATH * 2] = { L"", L"", L"", L"" }, t[MAX_PATH * 2];
+    int n = 0;
+    // comando no registro: "C:\...\orion_viewer.exe" "%1"
+    if (ler_reg(L"Software\\Classes\\Orion.Viewer\\shell\\open\\command", NULL, t) && t[0] == L'"') {
+        wchar_t *f = wcschr(t + 1, L'"');
+        if (f) { *f = 0; PathRemoveFileSpecW(t + 1); wcscpy(cand[0], t + 1); }
+    }
+    if (ler_reg(CHAVE_REG, L"InstallLocation", t)) swprintf(cand[1], MAX_PATH * 2, L"%ls%ls", t, FIM);
+    if (pastaOrion && pastaOrion[0]) swprintf(cand[2], MAX_PATH * 2, L"%ls%ls", pastaOrion, FIM);
+    ExpandEnvironmentStringsW(L"%LOCALAPPDATA%\\Programs\\" ANTIGO_ORION, t, MAX_PATH);
+    swprintf(cand[3], MAX_PATH * 2, L"%ls%ls", t, FIM);
+    for (int i = 0; i < MAX_VELHOS; i++) {
+        size_t lc = wcslen(cand[i]), lf = wcslen(FIM);
+        if (lc <= lf || _wcsicmp(cand[i] + lc - lf, FIM) != 0) continue;       // só mexe em pasta de plugin
+        swprintf(t, MAX_PATH * 2, L"%ls\\plugin.json", cand[i]);
+        if (!existe_arquivo(t)) continue;
+        int repetida = 0;
+        for (int j = 0; j < n; j++) repetida |= _wcsicmp(lista[j], cand[i]) == 0;
+        if (!repetida) wcscpy(lista[n++], cand[i]);
+    }
+    return n;
+}
+
+typedef struct { const wchar_t *pasta; HWND achada; } Busca;
+static BOOL CALLBACK ver_janela(HWND h, LPARAM l) {
+    Busca *b = (Busca *)l;
+    wchar_t classe[32] = L"", img[MAX_PATH * 2];
+    GetClassNameW(h, classe, 32);
+    if (wcscmp(classe, L"OrionViewer") != 0) return TRUE;
+    DWORD pid = 0, tam = MAX_PATH * 2;
+    GetWindowThreadProcessId(h, &pid);
+    HANDLE p = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
+    if (!p) return TRUE;
+    if (QueryFullProcessImageNameW(p, 0, img, &tam)) {
+        PathRemoveFileSpecW(img);
+        if (_wcsicmp(img, b->pasta) == 0) b->achada = h;
+    }
+    CloseHandle(p);
+    return b->achada == NULL;
+}
+
+// Fecha as janelas do Viewer que roda desta pasta. Com algo sem salvar, ele mesmo pergunta. 0 = o usuário desistiu.
+static int fechar_viewer(const wchar_t *pasta) {
+    for (;;) {
+        for (int i = 0; i < 80; i++) {
+            Busca b = { pasta, NULL };
+            EnumWindows(ver_janela, (LPARAM)&b);
+            if (!b.achada) { if (i) Sleep(300); return 1; }
+            // Janela desativada = já está perguntando se salva. Pedir de novo fecharia as versões antigas sem salvar.
+            if (i % 20 == 0 && IsWindowEnabled(b.achada)) { SetForegroundWindow(b.achada); PostMessageW(b.achada, WM_CLOSE, 0, 0); }
+            Sleep(100);
+        }
+        if (MessageBoxW(hJan, L"O " NOME_VIEWER L" est\u00e1 aberto. Salve o que precisar, feche ele e clique em Repetir.",
+                        PRODUTO, MB_RETRYCANCEL | MB_ICONWARNING | MB_SETFOREGROUND) != IDRETRY) return 0;
+    }
+}
+
+static void rodar_viewer(const wchar_t *pasta, const wchar_t *arg) {
+    wchar_t linha[MAX_PATH * 3];
+    swprintf(linha, MAX_PATH * 3, L"\"%ls\\" EXE_VIEWER L"\" %ls", pasta, arg);
+    rodar_e_esperar(linha, CREATE_NO_WINDOW);
+}
+
+// Atalho com o nome atual; se o nome do app mudou, tira o antigo. quer: 1 cria, 0 apaga, -1 só troca o nome se já existia.
+static void atalho(REFKNOWNFOLDERID onde, const wchar_t *nome, const wchar_t *antigo, int quer, const wchar_t *exe, const wchar_t *pasta, const wchar_t *desc) {
+    wchar_t arq[MAX_PATH], lnk[MAX_PATH * 2];
+    int tinha = 0;
+    if (wcscmp(nome, antigo) != 0) {
+        swprintf(arq, MAX_PATH, L"%ls.lnk", antigo);
+        caminho_conhecido(onde, arq, lnk);
+        if (lnk[0]) tinha = DeleteFileW(lnk);
+    }
+    if (quer < 0 && !tinha) return;
+    swprintf(arq, MAX_PATH, L"%ls.lnk", nome);
+    caminho_conhecido(onde, arq, lnk);
+    if (!lnk[0]) return;
+    if (quer) criar_atalho(lnk, exe, pasta, desc);
+    else DeleteFileW(lnk);
+}
+
+// Instala o Viewer em `pasta` e tira o plugin antigo. desktop: 1 cria, 0 apaga, -1 deixa como está (só troca o nome).
+static int instalar_viewer(const wchar_t *pasta, const wchar_t *pastaOrion, int desktop, wchar_t *erro) {
+    wchar_t velhos[MAX_VELHOS][MAX_PATH * 2], t[MAX_PATH * 2];
+    int n = plugins_antigos(pastaOrion, velhos);
+    for (int i = -1; i < n; i++)
+        if (!fechar_viewer(i < 0 ? pasta : velhos[i])) { wcscpy(erro, L"O " NOME_VIEWER L" ficou aberto e n\u00e3o foi instalado."); return 0; }
+    SHCreateDirectoryExW(NULL, pasta, NULL);
+    if (!extrair(pasta, 1, erro)) {
+        if (!erro[0]) wcscpy(erro, L"O instalador parece estar corrompido. Baixe de novo.");
+        return 0;
+    }
+    criar_desinstalador(pasta);
+    registrar(CHAVE_VIEWER, NOME_VIEWER, VERSAO_VIEWER, pasta, EXE_VIEWER);
+    swprintf(t, MAX_PATH * 2, L"%ls\\" EXE_VIEWER, pasta);
+    const wchar_t *desc = L"Fotos, v\u00eddeos, m\u00fasicas, textos, planilhas e PDF";
+    atalho(&FOLDERID_Programs, NOME_VIEWER, ANTIGO_VIEWER, 1, t, pasta, desc);
+    atalho(&FOLDERID_Desktop, NOME_VIEWER, ANTIGO_VIEWER, desktop, t, pasta, desc);
+    // Aponta o "Abrir com" para o lugar novo ANTES de apagar o plugin. O nome no registro (Orion.Viewer) é o mesmo,
+    // então quem escolheu o Viewer como padrão continua com ele.
+    rodar_viewer(pasta, L"--registrar");
+    for (int i = 0; i < n; i++) {
+        swprintf(t, MAX_PATH * 2, L"%ls\\plugin.json", velhos[i]);
+        DeleteFileW(t);                              // mesmo se algum arquivo estiver preso, o Orion não vê mais o plugin
+        apagar(velhos[i]);
+    }
+    return 1;
+}
+
+static int desinstalar_viewer(const wchar_t *pasta) {
+    wchar_t t[MAX_PATH * 2];
+    int r = MessageBoxW(NULL, L"Desinstalar o " NOME_VIEWER L"?\n\nApagar tamb\u00e9m as configura\u00e7\u00f5es e a lista de recentes dele?\n"
+        L"(as suas fotos, v\u00eddeos e arquivos n\u00e3o s\u00e3o apagados)\n\nSim \u2014 desinstalar e apagar as configura\u00e7\u00f5es\n"
+        L"N\u00e3o \u2014 desinstalar e manter as configura\u00e7\u00f5es\nCancelar \u2014 n\u00e3o desinstalar",
+        L"Desinstalar " NOME_VIEWER, MB_YESNOCANCEL | MB_ICONQUESTION | MB_DEFBUTTON2);
+    if (r == IDCANCEL || !fechar_viewer(pasta)) return 0;
+    rodar_viewer(pasta, L"--remover");
+    const wchar_t *itens[] = { EXE_VIEWER, L"ffmpeg.exe", L"FFMPEG_LICENCA.txt" };
+    for (int i = 0; i < 3; i++) { swprintf(t, MAX_PATH * 2, L"%ls\\%ls", pasta, itens[i]); apagar(t); }
+    if (r == IDYES) {
+        if (g_teste[0]) swprintf(t, MAX_PATH * 2, L"%ls\\" DADOS_VIEWER, g_teste);
+        else ExpandEnvironmentStringsW(L"%LOCALAPPDATA%\\" DADOS_VIEWER, t, MAX_PATH * 2);
+        apagar(t);
+    }
+    atalho(&FOLDERID_Programs, NOME_VIEWER, ANTIGO_VIEWER, 0, NULL, NULL, NULL);
+    atalho(&FOLDERID_Desktop, NOME_VIEWER, ANTIGO_VIEWER, 0, NULL, NULL, NULL);
+    RegDeleteTreeW(HKEY_CURRENT_USER, CHAVE_VIEWER);
+    MessageBoxW(NULL, NOME_VIEWER L" desinstalado.", L"Desinstalar " NOME_VIEWER, MB_ICONINFORMATION);
+    return 1;
+}
+
+// ---------------- instalar ----------------
 
 static void instalar(void) {
     if (g_ocupado || g_fim) return;
-    wchar_t pasta[MAX_PATH * 2], erro[MAX_PATH * 3] = L"", t[MAX_PATH * 2], dir[MAX_PATH * 2];
+    wchar_t pasta[MAX_PATH * 2], erro[MAX_PATH * 3] = L"", t[MAX_PATH * 2];
     wcscpy(pasta, g_pasta);
     size_t L = wcslen(pasta);
     while (L > 3 && (pasta[L - 1] == L'\\' || pasta[L - 1] == L'/')) pasta[--L] = 0;
-    if (L < 3) { MessageBoxW(hJan, L"Escolha uma pasta de instalação.", NOME, MB_ICONWARNING); return; }
+    if (L < 3) { MessageBoxW(hJan, L"Escolha uma pasta de instalação.", PRODUTO, MB_ICONWARNING); return; }
     g_ocupado = 1;
     repintar();
     if (!garantir_python()) { g_ocupado = 0; g_progresso = -1; g_status[0] = 0; repintar(); return; }
 
-    passo(10, L"Fechando o Orion (se estiver aberto)...");
+#if SO_VIEWER
+    passo(25, L"Copiando os arquivos...");
+    if (!instalar_viewer(pasta, NULL, g_desk, erro)) {
+        MessageBoxW(hJan, erro, L"Erro ao instalar", MB_ICONERROR);
+        g_ocupado = 0; g_progresso = -1; g_status[0] = 0; repintar();
+        return;
+    }
+    swprintf(g_exe, MAX_PATH * 2, L"%ls\\" EXE_VIEWER, pasta);
+    wcscpy(g_dirpasta, pasta);
+    (void)t;
+#else
+    passo(10, L"Fechando o " NOME_CURTO L" (se estiver aberto)...");
     fechar_orion(pasta);
     passo(25, L"Copiando os arquivos...");
     SHCreateDirectoryExW(NULL, pasta, NULL);
-    if (!extrair(pasta, erro)) {
+    if (!extrair(pasta, 0, erro)) {
         if (!erro[0]) wcscpy(erro, L"O instalador parece estar corrompido. Baixe de novo.");
         MessageBoxW(hJan, erro, L"Erro ao instalar", MB_ICONERROR);
         g_ocupado = 0; g_progresso = -1; g_status[0] = 0; repintar();
         return;
     }
-    passo(70, L"Criando atalhos...");
-    // desinstalador = cópia deste .exe
-    wchar_t eu[MAX_PATH];
-    GetModuleFileNameW(NULL, eu, MAX_PATH);
-    swprintf(t, MAX_PATH * 2, L"%ls\\Desinstalar.exe", pasta);
-    if (_wcsicmp(eu, t) != 0) CopyFileW(eu, t, FALSE);
-
+    passo(60, L"Criando atalhos...");
+    criar_desinstalador(pasta);
     swprintf(g_exe, MAX_PATH * 2, L"%ls\\Orion.exe", pasta);
     wcscpy(g_dirpasta, pasta);
-    caminho_conhecido(&FOLDERID_Programs, NOME L".lnk", dir);
-    if (dir[0]) criar_atalho(dir, g_exe, pasta);
-    caminho_conhecido(&FOLDERID_Desktop, NOME L".lnk", dir);
-    if (dir[0]) {
-        if (g_desk) criar_atalho(dir, g_exe, pasta);
-        else DeleteFileW(dir);
+    const wchar_t *desc = NOME_CURTO L" - assistente de voz";
+    atalho(&FOLDERID_Programs, NOME, ANTIGO_ORION, 1, g_exe, pasta, desc);
+    atalho(&FOLDERID_Desktop, NOME, ANTIGO_ORION, g_desk, g_exe, pasta, desc);
+    atalho(&FOLDERID_Startup, ATALHO_INICIO, ANTIGO_INICIO, g_inicio, g_exe, pasta, desc);
+    registrar(CHAVE_REG, NOME, VERSAO, pasta, L"Orion.exe");
+    if (g_viewer) {
+        passo(75, L"Instalando o " NOME_VIEWER L"...");
+        pasta_do_programa(1, t);
+        if (!instalar_viewer(t, pasta, -1, erro)) MessageBoxW(hJan, erro, NOME_VIEWER, MB_ICONWARNING);   // o Orion já está instalado
     }
-    caminho_conhecido(&FOLDERID_Startup, L"Orion.lnk", dir);   // mesmo nome que as Configurações do Orion usam
-    if (dir[0]) {
-        if (g_inicio) criar_atalho(dir, g_exe, pasta);
-        else DeleteFileW(dir);
-    }
-    passo(90, L"Registrando em Aplicativos...");
-    registrar(pasta);
+#endif
     passo(100, L"Pronto!");
     Sleep(250);
     g_ocupado = 0;
@@ -353,17 +581,32 @@ static void instalar(void) {
 }
 
 // ---------------- desinstalar ----------------
+// apaga o próprio desinstalador (e a pasta, se ficou vazia) depois de fechar
+static void apagar_depois(const wchar_t *eu, const wchar_t *pasta) {
+    wchar_t linha[MAX_PATH * 6];
+    swprintf(linha, MAX_PATH * 6, L"cmd.exe /c ping 127.0.0.1 -n 3 >nul & del /f /q \"%ls\" & rmdir \"%ls\"", eu, pasta);
+    STARTUPINFOW si = { sizeof(si) };
+    PROCESS_INFORMATION pi;
+    if (CreateProcessW(NULL, linha, NULL, NULL, FALSE, CREATE_NO_WINDOW, NULL, NULL, &si, &pi)) {
+        CloseHandle(pi.hThread); CloseHandle(pi.hProcess);
+    }
+}
+
 static int desinstalar(void) {
     wchar_t eu[MAX_PATH], pasta[MAX_PATH * 2], t[MAX_PATH * 2], msg[MAX_PATH * 3];
     GetModuleFileNameW(NULL, eu, MAX_PATH);
     wcscpy(pasta, eu);
     wchar_t *b = wcsrchr(pasta, L'\\');
     if (b) *b = 0;
+    if (parece_viewer(pasta) && !parece_orion(pasta)) {
+        if (desinstalar_viewer(pasta)) apagar_depois(eu, pasta);
+        return 0;
+    }
     if (!parece_orion(pasta)) {
-        MessageBoxW(NULL, L"N\u00e3o achei o Orion nesta pasta.", L"Desinstalar " NOME, MB_ICONWARNING);
+        MessageBoxW(NULL, L"N\u00e3o achei o " NOME_CURTO L" nesta pasta.", L"Desinstalar " NOME, MB_ICONWARNING);
         return 1;
     }
-    swprintf(msg, MAX_PATH * 3, L"Desinstalar o Orion AI Assistant de:\n%ls ?", pasta);
+    swprintf(msg, MAX_PATH * 3, L"Desinstalar o " NOME L" de:\n%ls ?", pasta);
     if (MessageBoxW(NULL, msg, L"Desinstalar " NOME, MB_YESNO | MB_ICONQUESTION) != IDYES) return 0;
     int r = MessageBoxW(NULL,
         L"Apagar tamb\u00e9m os seus dados?\n(chaves de API, mem\u00f3ria, configura\u00e7\u00f5es e o modelo de voz)\n\n"
@@ -375,20 +618,13 @@ static int desinstalar(void) {
     const wchar_t *itens[] = { L"app", L"ferramentas", L"_versao_antiga", L"Orion.exe", L"LEIA-ME.md" };
     for (int i = 0; i < 5; i++) { swprintf(t, MAX_PATH * 2, L"%ls\\%ls", pasta, itens[i]); apagar(t); }
     if (r == IDYES) { swprintf(t, MAX_PATH * 2, L"%ls\\dados", pasta); apagar(t); }
-    caminho_conhecido(&FOLDERID_Programs, NOME L".lnk", t);  if (t[0]) DeleteFileW(t);
-    caminho_conhecido(&FOLDERID_Desktop, NOME L".lnk", t);   if (t[0]) DeleteFileW(t);
-    caminho_conhecido(&FOLDERID_Startup, L"Orion.lnk", t);    if (t[0]) DeleteFileW(t);
+    atalho(&FOLDERID_Programs, NOME, ANTIGO_ORION, 0, NULL, NULL, NULL);
+    atalho(&FOLDERID_Desktop, NOME, ANTIGO_ORION, 0, NULL, NULL, NULL);
+    atalho(&FOLDERID_Startup, ATALHO_INICIO, ANTIGO_INICIO, 0, NULL, NULL, NULL);
     RegDeleteTreeW(HKEY_CURRENT_USER, CHAVE_REG);
-    MessageBoxW(NULL, r == IDYES ? L"Orion desinstalado." : L"Orion desinstalado. Seus dados ficaram na pasta \"dados\".",
+    MessageBoxW(NULL, r == IDYES ? NOME_CURTO L" desinstalado." : NOME_CURTO L" desinstalado. Seus dados ficaram na pasta \"dados\".",
                 L"Desinstalar " NOME, MB_ICONINFORMATION);
-    // apaga o próprio desinstalador (e a pasta, se ficou vazia) depois de fechar
-    wchar_t linha[MAX_PATH * 6];
-    swprintf(linha, MAX_PATH * 6, L"cmd.exe /c ping 127.0.0.1 -n 3 >nul & del /f /q \"%ls\" & rmdir \"%ls\"", eu, pasta);
-    STARTUPINFOW si = { sizeof(si) };
-    PROCESS_INFORMATION pi;
-    if (CreateProcessW(NULL, linha, NULL, NULL, FALSE, CREATE_NO_WINDOW, NULL, NULL, &si, &pi)) {
-        CloseHandle(pi.hThread); CloseHandle(pi.hProcess);
-    }
+    apagar_depois(eu, pasta);
     return 0;
 }
 
@@ -408,7 +644,7 @@ static int desinstalar(void) {
 #define C_OK        0xFF4ADE80
 #define C_AVISO     0xFFE8B04A
 
-enum { A_ALTERAR, A_DESK, A_INICIO, A_ABRIR, A_CANCELAR, A_INSTALAR, A_ABRIR_ORION, A_FECHAR, A_JAN_MIN, A_JAN_X, N_ALVOS };
+enum { A_ALTERAR, A_DESK, A_INICIO, A_ABRIR, A_VIEWER, A_CANCELAR, A_INSTALAR, A_ABRIR_ORION, A_FECHAR, A_JAN_MIN, A_JAN_X, N_ALVOS };
 static RECT alvo[N_ALVOS];
 static int alvo_ativo[N_ALVOS];
 static int hover = -1;
@@ -548,13 +784,19 @@ static void desenhar(HDC dc, int W, int H) {
 
     // faixa do topo: arte da galáxia (gerada pelo build) + nome e versão
     if (banner) GdipDrawImageRectI(g, (GpImage *)banner, 0, 0, W, S(180));
-    texto(g, NOME, 34, 52, 520, 40, 28, 1, C_TEXTO, 0, 0);
-    texto(g, atualizacao ? L"Atualiza\u00e7\u00e3o  \u00b7  suas chaves, mem\u00f3ria e configura\u00e7\u00f5es ficam como est\u00e3o"
-                         : L"Assistente de voz para o Windows  \u00b7  \"Hey Orion\"",
+    texto(g, PRODUTO, 34, 52, 520, 40, 28, 1, C_TEXTO, 0, 0);
+#if SO_VIEWER
+    const wchar_t *sub = atualizacao ? L"Atualiza\u00e7\u00e3o  \u00b7  suas configura\u00e7\u00f5es ficam como est\u00e3o"
+                                     : L"Fotos, v\u00eddeos, m\u00fasicas, textos, planilhas e PDF num lugar s\u00f3";
+#else
+    const wchar_t *sub = atualizacao ? L"Atualiza\u00e7\u00e3o  \u00b7  suas chaves, mem\u00f3ria e configura\u00e7\u00f5es ficam como est\u00e3o"
+                                     : L"Assistente de voz para o Windows  \u00b7  \"" FRASE L"\"";
+#endif
+    texto(g, sub,
           35, 92, 560, 24, 13, 0, C_TEXTO2, 0, 0);
     // selo da versão
     encher(g, P(36), P(126), P(112), P(24), P(12), 0x3A8FD3FF);
-    texto(g, L"v" VERSAO, 36, 126, 112, 24, 12, 1, C_ACENTO, 1, 0);
+    texto(g, L"v" VERSAO_PRODUTO, 36, 126, 112, 24, 12, 1, C_ACENTO, 1, 0);
     botoes_janela(g);
 
     if (!g_fim) {
@@ -566,13 +808,22 @@ static void desenhar(HDC dc, int W, int H) {
         if (!g_ocupado) botao(g, A_ALTERAR, 556, 224, 92, 32, L"Alterar", 0);
 
         // opções
-        interruptor(g, A_DESK, 26, 284, g_desk, L"Criar atalho na \u00c1rea de Trabalho");
-        interruptor(g, A_INICIO, 26, 320, g_inicio, L"Abrir o Orion junto com o Windows");
-        interruptor(g, A_ABRIR, 26, 356, g_abrir, L"Abrir o Orion quando terminar");
+        interruptor(g, A_DESK, 26, 276, g_desk, L"Criar atalho na \u00c1rea de Trabalho");
+#if SO_VIEWER
+        interruptor(g, A_ABRIR, 26, 310, g_abrir, L"Abrir o " NOME_VIEWER L" quando terminar");
+        if (g_python[0]) {                           // aqui: o aviso de que o plugin antigo vai sair
+            circulo(g, P(31), P(404), P(4), C_ACENTO);
+            texto(g, g_python, 42, 393, 610, 22, 12, 0, C_TEXTO3, 0, 0);
+        }
+#else
+        interruptor(g, A_INICIO, 26, 307, g_inicio, L"Abrir o " NOME_CURTO L" junto com o Windows");
+        interruptor(g, A_ABRIR, 26, 338, g_abrir, L"Abrir o " NOME_CURTO L" quando terminar");
+        interruptor(g, A_VIEWER, 26, 369, g_viewer, L"Instalar tamb\u00e9m o " NOME_VIEWER L" (fotos, v\u00eddeos, m\u00fasicas, textos e PDF)");
 
         // Python
-        circulo(g, P(31), P(404), P(4), g_python_ok ? C_OK : C_AVISO);
-        texto(g, g_python, 42, 393, 610, 22, 12, 0, C_TEXTO3, 0, 1);
+        circulo(g, P(31), P(409), P(4), g_python_ok ? C_OK : C_AVISO);
+        texto(g, g_python, 42, 398, 610, 22, 12, 0, C_TEXTO3, 0, 1);
+#endif
 
         // rodapé
         GpPen *linha = NULL;
@@ -608,14 +859,20 @@ static void desenhar(HDC dc, int W, int H) {
         PointF pts[3] = { { P(324), P(263) }, { P(336), P(275) }, { P(358), P(250) } };
         GdipDrawLines(g, v, pts, 3);
         GdipDeletePen(v);
-        texto(g, atualizacao ? L"Orion atualizado!" : L"Tudo pronto!", 0, 312, LARG, 40, 24, 1, C_TEXTO, 1, 0);
-        texto(g, g_abrir ? L"O Orion est\u00e1 abrindo. Na primeira vez ele prepara o que precisa (leva um minutinho)."
-                         : L"Abra o Orion pelo Menu Iniciar ou pelo bot\u00e3o abaixo.",
+        texto(g, atualizacao ? PRODUTO_CURTO L" atualizado!" : L"Tudo pronto!", 0, 312, LARG, 40, 24, 1, C_TEXTO, 1, 0);
+#if SO_VIEWER
+        texto(g, g_abrir ? L"O " NOME_VIEWER L" est\u00e1 abrindo." : L"Abra pelo Menu Iniciar ou pelo bot\u00e3o abaixo.",
               0, 352, LARG, 22, 13, 0, C_TEXTO2, 1, 0);
-        texto(g, L"Depois \u00e9 s\u00f3 dizer: \"Hey Orion\".", 0, 376, LARG, 22, 13, 0, C_TEXTO3, 1, 0);
+        texto(g, L"Ele tamb\u00e9m aparece como \"" NOME_ABRIR_COM L"\" no \"Abrir com\" do Windows.", 0, 376, LARG, 22, 13, 0, C_TEXTO3, 1, 0);
+#else
+        texto(g, g_abrir ? L"O " NOME_CURTO L" est\u00e1 abrindo. Na primeira vez ele prepara o que precisa (leva um minutinho)."
+                         : L"Abra o " NOME_CURTO L" pelo Menu Iniciar ou pelo bot\u00e3o abaixo.",
+              0, 352, LARG, 22, 13, 0, C_TEXTO2, 1, 0);
+        texto(g, L"Depois \u00e9 s\u00f3 dizer: \"" FRASE L"\".", 0, 376, LARG, 22, 13, 0, C_TEXTO3, 1, 0);
+#endif
         if (g_abrir) botao(g, A_FECHAR, 290, 430, 100, 38, L"Concluir", 1);
         else {
-            botao(g, A_ABRIR_ORION, 220, 430, 136, 38, L"Abrir o Orion", 1);
+            botao(g, A_ABRIR_ORION, 220, 430, 136, 38, SO_VIEWER ? L"Abrir agora" : L"Abrir o " NOME_CURTO, 1);
             botao(g, A_FECHAR, 366, 430, 96, 38, L"Fechar", 0);
         }
     }
@@ -635,15 +892,15 @@ static void procurar_pasta(void) {
     DWORD op = 0;
     d->lpVtbl->GetOptions(d, &op);
     d->lpVtbl->SetOptions(d, op | FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM);
-    d->lpVtbl->SetTitle(d, L"Onde instalar o Orion?");
+    d->lpVtbl->SetTitle(d, L"Onde instalar o " PRODUTO_CURTO L"?");
     if (SUCCEEDED(d->lpVtbl->Show(d, hJan))) {
         IShellItem *it = NULL;
         if (SUCCEEDED(d->lpVtbl->GetResult(d, &it))) {
             PWSTR p = NULL;
             if (SUCCEEDED(it->lpVtbl->GetDisplayName(it, SIGDN_FILESYSPATH, &p))) {
-                // pasta que já tem o Orion = atualizar ali; senão cria a subpasta "Orion AI Assistant"
-                if (parece_orion(p)) wcscpy(g_pasta, p);
-                else swprintf(g_pasta, MAX_PATH * 2, L"%ls\\%ls", p, NOME);
+                // pasta que já tem o programa = atualizar ali; senão cria a subpasta dele
+                if (SO_VIEWER ? parece_viewer(p) : parece_orion(p)) wcscpy(g_pasta, p);
+                else swprintf(g_pasta, MAX_PATH * 2, L"%ls\\%ls", p, SO_VIEWER ? PASTA_VIEWER : PASTA_ORION);
                 CoTaskMemFree(p);
             }
             it->lpVtbl->Release(it);
@@ -659,6 +916,7 @@ static void clicar(int id) {
     case A_DESK: g_desk = !g_desk; repintar(); break;
     case A_INICIO: g_inicio = !g_inicio; repintar(); break;
     case A_ABRIR: g_abrir = !g_abrir; repintar(); break;
+    case A_VIEWER: g_viewer = !g_viewer; repintar(); break;
     case A_CANCELAR: if (!g_ocupado) DestroyWindow(hJan); break;
     case A_INSTALAR: instalar(); break;
     case A_ABRIR_ORION: ShellExecuteW(NULL, L"open", g_exe, NULL, g_dirpasta, SW_SHOWNORMAL); DestroyWindow(hJan); break;
@@ -768,6 +1026,7 @@ static void barra_escura(HWND h) {
 
 int WINAPI wWinMain(HINSTANCE hi, HINSTANCE hp, PWSTR cmd, int show) {
     CoInitializeEx(NULL, COINIT_APARTMENTTHREADED);
+    if (!separar_teste()) return 3;                   // sem a separação, o teste mexeria no Windows de verdade
     INITCOMMONCONTROLSEX icc = { sizeof(icc), ICC_STANDARD_CLASSES };
     InitCommonControlsEx(&icc);
 
@@ -778,7 +1037,7 @@ int WINAPI wWinMain(HINSTANCE hi, HINSTANCE hp, PWSTR cmd, int show) {
     if (wcsstr(cmd, L"/desinstalar") || _wcsnicmp(nome, L"Desinstalar", 11) == 0) return desinstalar();
 
     if (!ler_pacote()) {
-        MessageBoxW(NULL, L"Este instalador est\u00e1 incompleto ou corrompido. Baixe de novo.", NOME, MB_ICONERROR);
+        MessageBoxW(NULL, L"Este instalador est\u00e1 incompleto ou corrompido. Baixe de novo.", PRODUTO, MB_ICONERROR);
         return 1;
     }
 
@@ -792,16 +1051,21 @@ int WINAPI wWinMain(HINSTANCE hi, HINSTANCE hp, PWSTR cmd, int show) {
     dpi = GetDeviceCaps(tela, LOGPIXELSY);
     ReleaseDC(NULL, tela);
 
-    if (pasta_registrada(g_pasta) && parece_orion(g_pasta)) atualizacao = 1;
-    else {
-        wchar_t local[MAX_PATH];
-        ExpandEnvironmentStringsW(L"%LOCALAPPDATA%\\Programs", local, MAX_PATH);
-        swprintf(g_pasta, MAX_PATH * 2, L"%ls\\%ls", local, NOME);
+    atualizacao = pasta_do_programa(SO_VIEWER, g_pasta);
+    wchar_t velhos[MAX_VELHOS][MAX_PATH * 2], outro[MAX_PATH * 2];
+    int temPlugin = plugins_antigos(SO_VIEWER ? NULL : g_pasta, velhos);
+    if (SO_VIEWER) {
+        if (temPlugin) wcscpy(g_python, L"O plugin antigo vai ser trocado por este app. O \"Abrir com\" continua como voc\u00ea deixou.");
+    } else {
+        g_viewer = temPlugin || pasta_do_programa(1, outro);   // quem já usa o Viewer começa com a caixinha ligada
+        wchar_t inicio[MAX_PATH * 2];
+        const wchar_t *nomes[2] = { ATALHO_INICIO L".lnk", ANTIGO_INICIO L".lnk" };
+        for (int i = 0; i < 2; i++) {
+            caminho_conhecido(&FOLDERID_Startup, nomes[i], inicio);
+            if (inicio[0] && existe_arquivo(inicio)) g_inicio = 1;     // mantém o que já era
+        }
+        atualizar_status_python();
     }
-    wchar_t inicio[MAX_PATH * 2];
-    caminho_conhecido(&FOLDERID_Startup, L"Orion.lnk", inicio);
-    if (inicio[0] && existe_arquivo(inicio)) g_inicio = 1;     // mantém o que já era
-    atualizar_status_python();
 
     WNDCLASSW wc = { 0 };
     wc.lpfnWndProc = proc;
@@ -816,7 +1080,7 @@ int WINAPI wWinMain(HINSTANCE hi, HINSTANCE hp, PWSTR cmd, int show) {
     DWORD estilo = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX;
     AdjustWindowRect(&r, estilo, FALSE);
     int lw = r.right - r.left, lh = r.bottom;      // sem a barra de título em cima (WM_NCCALCSIZE)
-    hJan = CreateWindowExW(0, wc.lpszClassName, atualizacao ? L"Atualizar " NOME : L"Instalar " NOME, estilo,
+    hJan = CreateWindowExW(0, wc.lpszClassName, atualizacao ? L"Atualizar " PRODUTO : L"Instalar " PRODUTO, estilo,
                            (GetSystemMetrics(SM_CXSCREEN) - lw) / 2, (GetSystemMetrics(SM_CYSCREEN) - lh) / 3,
                            lw, lh, NULL, NULL, hi, NULL);
     barra_escura(hJan);

@@ -18,10 +18,16 @@ import orion_caminhos as CAMINHOS
 PASTA = CAMINHOS.RAIZ / "plugins"
 ARQ = CAMINHOS.DADOS / "plugins.json"
 LOG = CAMINHOS.DADOS / "plugins_erros.log"
+TEMAS_ORION = CAMINHOS.RAIZ / "barra" / "temas" / "temas.json"     # temas que vêm com o Orion (fontes ao lado, em fontes/)
+# plugins que viraram parte do Orion: quem ainda tem a pasta deles não vê duplicado, e a loja não oferece mais
+EMBUTIDOS = {"dock_tools", "temas_barra", "tema_catppuccin", "tema_dracula", "tema_github", "tema_hyperglass", "tema_nord",
+             "tema_solarized", "tema_spotify", "tema_tokyo_night"}
+# opções da barra que eram do Dock Tools: agora são do Orion e nenhum plugin desligado ou removido volta elas ao padrão
+NATIVAS = {"dock_lado", "dock_tela_toda", "dock_sem_topo"}
 
 
 def listar():
-    """Todos os plugins instalados (com a pasta em "_pasta"), em ordem de nome."""
+    """Todos os plugins instalados (com a pasta em "_pasta"), em ordem de nome, menos os que já vêm no Orion."""
     achados = []
     if not PASTA.exists():
         return achados
@@ -35,6 +41,8 @@ def listar():
         p.setdefault("id", arq.parent.name)
         p.setdefault("nome", p["id"])
         p["_pasta"] = arq.parent
+        if p["id"] in EMBUTIDOS and verificado(p):     # um plugin de terceiro com o mesmo id continua aparecendo
+            continue
         achados.append(p)
     return sorted(achados, key=lambda p: str(p["nome"]).lower())
 
@@ -152,7 +160,7 @@ def sincronizar_barra():
     vivas = set()
     for p in listar():
         for c in configuracoes(p):
-            if not c.get("proprio"):
+            if not c.get("proprio") or c["chave"] in NATIVAS:
                 continue
             if ativo(p):
                 vivas.add(c["chave"])
@@ -160,7 +168,7 @@ def sincronizar_barra():
                 desejado.setdefault(c["chave"], BARRA.PADRAO[c["chave"]])
     # opção de plugin que já não existe (plugin apagado) também volta ao padrão
     for k in _ESTADO_BARRA.read_text(encoding="utf-8").split() if _ESTADO_BARRA.exists() else []:
-        if k in BARRA.PADRAO and k not in vivas:
+        if k in BARRA.PADRAO and k not in vivas and k not in NATIVAS:
             desejado.setdefault(k, BARRA.PADRAO[k])
     atual = BARRA.ler()
     mudou = {k: v for k, v in desejado.items() if atual.get(k) != v}
@@ -168,7 +176,8 @@ def sincronizar_barra():
         BARRA.salvar(**mudou)
     try:
         CAMINHOS.DADOS.mkdir(exist_ok=True)
-        chaves = {k for p in listar() for k in (p.get("barra") or {})} | {c["chave"] for p in listar() for c in configuracoes(p) if c.get("proprio")}
+        chaves = {k for p in listar() for k in (p.get("barra") or {})} | {c["chave"] for p in listar() for c in configuracoes(p)
+                                                                        if c.get("proprio") and c["chave"] not in NATIVAS}
         _ESTADO_BARRA.write_text(" ".join(sorted(chaves)), encoding="utf-8")
     except OSError:
         pass
@@ -178,8 +187,19 @@ _ESTADO_BARRA = CAMINHOS.DADOS / "plugins_barra.txt"   # opções da barra que a
 
 
 def temas_barra():
-    """Temas da barra de todos os plugins ligados: [(plugin, tema)]."""
-    return [(p, t) for p in listar() if ativo(p) for t in p.get("temas_barra", []) if isinstance(t, dict) and t.get("nome")]
+    """Temas da barra: os que vêm com o Orion e os dos plugins ligados, sem repetir nome: [(plugin, tema)]."""
+    try:
+        nativos = json.loads(TEMAS_ORION.read_text(encoding="utf-8"))["temas"]
+    except (OSError, ValueError, KeyError):
+        nativos = []
+    orion = {"id": "orion", "nome": "Orion"}
+    achados = [(orion, t) for t in nativos]
+    achados += [(p, t) for p in listar() if ativo(p) for t in p.get("temas_barra", []) if isinstance(t, dict)]
+    unicos = {}
+    for p, t in achados:
+        if t.get("nome"):
+            unicos.setdefault(str(t["nome"]).lower(), (p, t))
+    return list(unicos.values())
 
 
 def aplicar_tema_barra(tema):
@@ -224,7 +244,7 @@ def catalogo():
     """Último catálogo baixado (fica salvo, para a loja abrir na hora mesmo sem internet)."""
     try:
         d = json.loads(CACHE_LOJA.read_text(encoding="utf-8"))
-        return [p for p in d.get("plugins", []) if isinstance(p, dict) and _id_valido(p.get("id"))]
+        return [p for p in d.get("plugins", []) if isinstance(p, dict) and _id_valido(p.get("id")) and p["id"] not in EMBUTIDOS]
     except (OSError, ValueError, AttributeError):
         return []
 
@@ -425,6 +445,8 @@ def ler_zip(caminho):
         return None, None, False, "Esse arquivo não é um plugin do Orion (falta o plugin.json)."
     if not isinstance(p, dict) or not _id_valido(p.get("id")):
         return None, None, False, "O plugin.json desse arquivo não tem um id válido."
+    if p["id"] in EMBUTIDOS:
+        return None, None, False, "Esse plugin agora já vem com o Orion: não precisa instalar."
     p.setdefault("nome", p["id"])
     sha = hashlib.sha256(dados).hexdigest()
     ok = any(c["id"] == p["id"] and str(c.get("sha256", "")).lower() == sha for c in catalogo())

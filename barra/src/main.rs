@@ -332,6 +332,7 @@ impl App {
                 DeleteObject(self.fonte);
                 DeleteObject(self.fonte_peq);
             }
+            carregar_fontes();
             let face = face_texto(&self.cfg.fonte);
             definir_fonte_ui(&face);
             definir_paineis(self.cfg.efeito_vidro, self.cfg.menu_opacidade);

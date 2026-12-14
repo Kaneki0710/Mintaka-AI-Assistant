@@ -22,3 +22,14 @@ __pycache__/
 barra/target/
 barra/*.exe
 *.log
+
+# Viewer (Rust) e instaladores
+viewer/target/
+viewer/ffmpeg/*.exe
+instalador/_gerado.h
+*.pdb
+/Instalar-*.exe
+/*-Instalar-*.exe
+
+# código do Viewer ainda não publicado
+viewer/

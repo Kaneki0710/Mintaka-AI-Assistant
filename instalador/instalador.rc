@@ -1,18 +1,25 @@
+#include "_gerado.h"              // criado pelo build_instalador.py
+#include "nomes.h"
+#if SO_VIEWER
+#define PRODUTO NOME_VIEWER
+#else
+#define PRODUTO NOME
+#endif
 1 ICON "orion.ico"
 2 RCDATA "banner.png"
 1 24 "instalador.manifest"
 1 VERSIONINFO
-FILEVERSION 0,1,1,0
-PRODUCTVERSION 0,1,1,0
+FILEVERSION VERSAO_RC
+PRODUCTVERSION VERSAO_RC
 BEGIN
   BLOCK "StringFileInfo"
   BEGIN
     BLOCK "041604B0"
     BEGIN
-      VALUE "FileDescription", "Instalador do Orion AI Assistant"
-      VALUE "ProductName", "Orion AI Assistant"
+      VALUE "FileDescription", "Instalador"
+      VALUE "ProductName", PRODUTO
       VALUE "CompanyName", "Kaneki0710"
-      VALUE "OriginalFilename", "Instalar-Orion.exe"
+      VALUE "OriginalFilename", "Instalar.exe"
     END
   END
   BLOCK "VarFileInfo"

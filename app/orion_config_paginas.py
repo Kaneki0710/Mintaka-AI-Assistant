@@ -157,7 +157,7 @@ class PaginasConfig:
         "barra": [("Temas da barra", "temas"), ("Plugins", "plugins"),
                   ("Barra de tarefas do Windows", "ms-settings:taskbar"), ("Cores do Windows", "ms-settings:colors"),
                   ("Personalização do Windows", "ms-settings:personalization")],
-        "barra/estilo": [("Temas da barra", "temas"), ("Plugins (Dock Tools)", "plugins"),
+        "barra/estilo": [("Temas da barra", "temas"), ("Layout e tamanho", "barra/layout"),
                          ("Menu Iniciar do Windows", "ms-settings:personalization-start"),
                          ("Barra de tarefas do Windows", "ms-settings:taskbar")],
         "barra/layout": [("Vários monitores", "barra/monitores"), ("Vídeo e escala", "ms-settings:display"),
@@ -521,6 +521,13 @@ class PaginasConfig:
         self._guardar_mtimes()
         self.salvo("Salvo e aplicado à barra")
 
+    def _barra_dock(self, **valores):
+        """Opção do Dock que também aparece em "Layout e tamanho": aquela página é refeita quando abrir."""
+        self._barra(**valores)
+        velha = self._cache.pop("barra/layout", None)
+        if velha:
+            velha[0].destroy()
+
     def _amostras(self, pai, cores, atual, ao_mudar):
         """Bolinhas de cor para escolher (a escolhida fica com um anel)."""
         c = tk.Canvas(pai, height=30, width=len(cores) * 30 + 4, bg=pai["bg"], highlightthickness=0, cursor="hand2")
@@ -545,6 +552,21 @@ class PaginasConfig:
     def _secao_mac(self, b):
         """Opções do estilo Dock (aparecem só com ele ligado; a busca sempre encontra)."""
         self.secao("Estilo Dock")
+        self.linha("tamanho", "Lado do dock", "Em que beirada da tela o dock fica.",
+                   lambda p: Seletor(p, [("Embaixo", "baixo"), ("Esquerda", "esquerda"), ("Direita", "direita")],
+                                     b["dock_lado"], lambda v: self._barra(dock_lado=v), self.acento).pack())
+        self.linha("tamanho", "Cobrir a tela toda", "O fundo do dock vai de uma ponta à outra da tela (os ícones "
+                   "continuam no meio).",
+                   lambda p: Alternador(p, b["dock_tela_toda"], lambda v: self._barra(dock_tela_toda=v),
+                                        self.acento).pack())
+        self.linha("tamanho", "Cantos do dock", None,
+                   lambda p: self.escala(p, [("Quadrados", 0), ("Leves", 8), ("Redondos", 18)], b["cantos_barra"],
+                                         lambda v: self._barra_dock(cantos_barra=int(v)), 0, 24, 1,
+                                         lambda v: f"{int(v)}").pack())
+        self.linha("tamanho", "Distância da beirada", "Colado e com cantos quadrados, o dock vira uma barra encostada.",
+                   lambda p: self.escala(p, [("Colado", 0), ("Normal", 8), ("Afastado", 16)], b["margem"],
+                                         lambda v: self._barra_dock(margem=int(v)), 0, 24, 1,
+                                         lambda v: f"{int(v)} px").pack())
         self.linha("aparencia", "Ampliar ícones", "Os ícones do dock crescem ao passar o mouse.",
                    lambda p: Alternador(p, b["mac_ampliar"], lambda v: self._barra(mac_ampliar=v), self.acento).pack())
         self.linha("tamanho", "Intensidade da ampliação", None,
@@ -555,11 +577,16 @@ class PaginasConfig:
         self.linha("tamanho", "Tamanho do dock", None,
                    lambda p: self.escala(p, [("Pequeno", 32), ("Médio", 40), ("Grande", 48)],
                                          b["tamanho_icone"],
-                                         lambda v: self._barra(tamanho_icone=int(v), altura=int(v) + 18), 24, 48, 2,
+                                         lambda v: self._barra_dock(tamanho_icone=int(v), altura=int(v) + 18), 24, 48, 2,
                                          lambda v: f"{int(v)} px").pack())
-        self.linha("olho", "Ocultar o dock automaticamente", "O dock some e volta quando o mouse encosta na parte de "
-                   "baixo da tela. As janelas maximizadas passam a usar a tela inteira.",
+        self.linha("olho", "Ocultar o dock automaticamente", "O dock some e volta quando o mouse encosta na "
+                   "beirada da tela. As janelas maximizadas passam a usar a tela inteira.",
                    lambda p: Alternador(p, b["dock_ocultar"], lambda v: self._barra(dock_ocultar=v), self.acento).pack())
+        if b.get("estilo") == "minimal":            # o Minimal não tem barra de cima
+            return
+        self.linha("olho", "Desativar a barra de cima", "Fica só o dock, sem a barra com menu, relógio e bandeja no topo.",
+                   lambda p: Alternador(p, b["dock_sem_topo"], lambda v: self._barra(dock_sem_topo=v),
+                                        self.acento).pack())
         self.linha("tamanho", "Altura da barra superior", None,
                    lambda p: Seletor(p, [("Compacta", 24), ("Média", 28), ("Grande", 34)], b["topo_altura"],
                                      lambda v: self._barra(topo_altura=int(v)), self.acento).pack())
@@ -839,12 +866,7 @@ class PaginasConfig:
         if getattr(self, "_coleta", None) is not None:          # índice da busca
             self._coleta += [(f"Tema {t['nome']}", f"Tema da barra {t.get('estilo', '')}".strip()) for t in temas]
             return
-        if not temas:
-            self.secao("Nenhum tema instalado", largo=True)
-            self.linha("plugins", "Pegar temas na loja", "Os temas vêm dos plugins. Instale um na loja e ele aparece aqui.",
-                       lambda p: Botao(p, "Abrir a loja", lambda: self.mostrar("plugins")).pack())
-            return
-        self.titulo_secao(f"{len(temas)} temas instalados")
+        self.titulo_secao(f"{len(temas)} temas")
         self.bloco(GradeTemas(self.conteudo, temas, self.acento, self._aplicar_tema))
 
     def pagina_plugins(self):

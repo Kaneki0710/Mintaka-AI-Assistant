@@ -80,9 +80,17 @@ pub fn alternar_mudo() {
 #[derive(Clone, PartialEq, Default)]
 pub struct Rede {
     pub internet: bool,
+    pub cabo: bool,    // ligado a alguma rede sem ser pelo Wi-Fi
     pub wifi: bool,
     pub nome: String,  // nome da rede Wi-Fi
     pub sinal: u32,    // 0..100
+}
+
+impl Rede {
+    /// Conectado (Wi-Fi ou cabo), mas sem chegar na internet.
+    pub fn sem_internet(&self) -> bool {
+        !self.internet && (self.wifi || self.cabo)
+    }
 }
 
 fn wifi_atual() -> Option<(String, u32)> {
@@ -149,16 +157,22 @@ pub fn rede() -> Rede {
 }
 
 fn rede_agora() -> Rede {
-    let internet = unsafe {
+    let con = unsafe {
         CoCreateInstance::<_, INetworkListManager>(&NetworkListManager, None, CLSCTX_ALL)
             .ok()
             .and_then(|nlm| nlm.GetConnectivity().ok())
-            .map(|c| c.0 & (NLM_CONNECTIVITY_IPV4_INTERNET.0 | NLM_CONNECTIVITY_IPV6_INTERNET.0) != 0)
-            .unwrap_or(true)
+            .map(|c| c.0)
     };
-    match wifi_atual() {
-        Some((nome, sinal)) => Rede { internet, wifi: true, nome, sinal },
-        None => Rede { internet, wifi: false, nome: String::new(), sinal: 0 },
+    montar_rede(con, wifi_atual())
+}
+
+/// Junta o que o Windows diz da conexão (NLM_CONNECTIVITY; 0 = desconectado, None = não respondeu) com o Wi-Fi atual.
+fn montar_rede(con: Option<i32>, wifi: Option<(String, u32)>) -> Rede {
+    let internet = con.map(|c| c & (NLM_CONNECTIVITY_IPV4_INTERNET.0 | NLM_CONNECTIVITY_IPV6_INTERNET.0) != 0).unwrap_or(true);
+    let cabo = wifi.is_none() && con.unwrap_or(0) != 0;
+    match wifi {
+        Some((nome, sinal)) => Rede { internet, cabo, wifi: true, nome, sinal },
+        None => Rede { internet, cabo, ..Default::default() },
     }
 }
 
@@ -458,6 +472,99 @@ mod testes {
         assert!(x.contains("WPA2PSK") && x.contains("AES") && x.contains("s&lt;e&gt;nha&quot;"));
         assert!(super::perfil_xml("x", "x", 2, 1, "").is_none()); // WEP: não
         assert!(!super::perfil_xml("x", "x", 1, 0, "").unwrap().contains("sharedKey"));
+    }
+
+    #[test]
+    fn conexao_automatica_muda_so_o_modo() {
+        let x = super::perfil_xml("A", "A", 7, 4, "segredo12").unwrap().replace("</connectionMode>", "</connectionMode><autoSwitch>true</autoSwitch>");
+        let m = super::xml_com_modo(&x, false).unwrap();
+        assert!(m.contains("<connectionMode>manual</connectionMode><autoSwitch>false</autoSwitch>"));
+        assert!(super::xml_com_modo(&x, true).is_none()); // já era automática
+        assert_eq!(super::xml_com_modo(&m, true).unwrap(), x.replace("<autoSwitch>true", "<autoSwitch>false"));
+    }
+
+    #[test]
+    fn sem_internet_so_quando_conectado() {
+        let wifi = || Some(("Casa".to_string(), 80));
+        assert!(super::montar_rede(Some(0x2), wifi()).sem_internet()); // Wi-Fi com rede local só
+        assert!(super::montar_rede(Some(0), wifi()).sem_internet());
+        assert!(!super::montar_rede(Some(0x40), wifi()).sem_internet());
+        assert!(super::montar_rede(Some(0x2), None).sem_internet());   // cabo sem internet
+        assert!(!super::montar_rede(Some(0), None).sem_internet());    // desconectado não é "sem internet"
+        assert!(!super::montar_rede(None, wifi()).sem_internet());     // o Windows não respondeu: não acusa
+    }
+}
+
+// ------------------------------------------------------------------ redes salvas (menu do botão direito)
+/// O que o menu da rede precisa saber de um perfil salvo.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct Perfil {
+    pub automatica: bool, // conecta sozinho quando a rede está por perto
+    pub fixo: bool,       // veio da política da empresa: o Windows não deixa mudar nem apagar
+}
+
+fn ler_perfil_xml(h: HANDLE, g: &GUID, perfil: &str) -> Option<(String, u32)> {
+    let p: Vec<u16> = perfil.encode_utf16().chain(std::iter::once(0)).collect();
+    unsafe {
+        let mut xml = windows::core::PWSTR::null();
+        let mut flags = 0u32; // sem pedir a chave aberta: a senha vem (e volta) criptografada pelo Windows
+        if WlanGetProfile(h, g, windows::core::PCWSTR(p.as_ptr()), None, &mut xml, Some(&mut flags), None) != 0 || xml.is_null() {
+            return None;
+        }
+        let t = xml.to_string().ok();
+        WlanFreeMemory(xml.0 as *const std::ffi::c_void);
+        t.map(|t| (t, flags))
+    }
+}
+
+/// Opções de uma rede salva (None = o perfil não existe mais). Fora da thread da interface.
+pub fn perfil_rede(perfil: &str) -> Option<Perfil> {
+    com_wlan(|h, g| ler_perfil_xml(h, g, perfil))?
+        .map(|(xml, flags)| Perfil { automatica: !xml.contains("<connectionMode>manual<"), fixo: flags & WLAN_PROFILE_GROUP_POLICY != 0 })
+}
+
+/// Troca só o "conectar automaticamente" do perfil. None = já está assim ou o XML não tem o campo.
+fn xml_com_modo(xml: &str, automatica: bool) -> Option<String> {
+    let (de, para) = if automatica { ("manual", "auto") } else { ("auto", "manual") };
+    let de = format!("<connectionMode>{de}</connectionMode>");
+    if !xml.contains(&de) {
+        return None;
+    }
+    let novo = xml.replacen(&de, &format!("<connectionMode>{para}</connectionMode>"), 1);
+    // "trocar sozinho para uma rede melhor" só existe em rede automática
+    Some(if automatica { novo } else { novo.replace("<autoSwitch>true</autoSwitch>", "<autoSwitch>false</autoSwitch>") })
+}
+
+/// Liga/desliga o "conectar automaticamente" de uma rede salva. Fora da thread da interface.
+pub fn definir_automatica(perfil: &str, automatica: bool) -> bool {
+    com_wlan(|h, g| {
+        let Some((xml, flags)) = ler_perfil_xml(h, g, perfil) else { return false };
+        let Some(novo) = xml_com_modo(&xml, automatica) else { return true };
+        let xml16: Vec<u16> = novo.encode_utf16().chain(std::iter::once(0)).collect();
+        let mut motivo = 0u32;
+        unsafe { WlanSetProfile(h, g, flags, windows::core::PCWSTR(xml16.as_ptr()), windows::core::PCWSTR::null(), BOOL::from(true), None, &mut motivo) == 0 }
+    }).unwrap_or(false)
+}
+
+/// Apaga uma rede salva (a senha vai junto). Fora da thread da interface.
+pub fn esquecer_rede(perfil: &str) -> bool {
+    let p: Vec<u16> = perfil.encode_utf16().chain(std::iter::once(0)).collect();
+    com_wlan(|h, g| unsafe { WlanDeleteProfile(h, g, windows::core::PCWSTR(p.as_ptr()), None) == 0 }).unwrap_or(false)
+}
+
+/// Nome da segurança da rede, como o Windows mostra.
+pub fn nome_seguranca(auth: i32) -> &'static str {
+    match auth {
+        1 => "Aberta",
+        2 => "WEP",
+        3 => "WPA-Empresa",
+        4 => "WPA-Pessoal",
+        6 => "WPA2-Empresa",
+        7 => "WPA2-Pessoal",
+        8 | 11 => "WPA3-Empresa",
+        9 => "WPA3-Pessoal",
+        10 => "Aberta (OWE)",
+        _ => "Outra",
     }
 }
 

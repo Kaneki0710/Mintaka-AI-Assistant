@@ -39,6 +39,10 @@ impl Item {
     pub fn cabecalho(texto: &str, detalhe: &str, foto: Option<(std::rc::Rc<Vec<u32>>, i32)>) -> Item {
         Item { detalhe: detalhe.into(), foto, ..Item::novo(usize::MAX - 1, texto, "") }
     }
+    /// Cabeçalho de aviso: ícone na bolinha em vez da foto.
+    pub fn aviso(texto: &str, detalhe: &str, glifo: &'static str) -> Item {
+        Item { glifo, ..Item::cabecalho(texto, detalhe, None) }
+    }
     pub fn separador() -> Item {
         Item::novo(usize::MAX, "", "")
     }
@@ -361,8 +365,8 @@ fn desenhar(hwnd: HWND) {
                         let rr = lado as f32 / 2.0;
                         let (cx, cy) = (fx as f32 + rr, fy as f32 + rr);
                         t.caixa(cx - rr, cy - rr, cx + rr, cy + rr, rr, crate::misturar(fundo, est.destaque, 0.55), 1.0);
-                        let ini: String = it.texto.chars().next().map(|c| c.to_uppercase().collect()).unwrap_or_default();
-                        t.texto(&ini, fonte, RECT { left: fx, top: fy, right: fx + lado, bottom: fy + lado }, 1, est.texto, 1.0);
+                        let ini: String = if !it.glifo.is_empty() { it.glifo.into() } else { it.texto.chars().next().map(|c| c.to_uppercase().collect()).unwrap_or_default() };
+                        t.texto(&ini, if it.glifo.is_empty() { fonte } else { fonte_ic }, RECT { left: fx, top: fy, right: fx + lado, bottom: fy + lado }, 1, est.texto, 1.0);
                     }
                 }
                 let tx = fx + lado + px(12.0);

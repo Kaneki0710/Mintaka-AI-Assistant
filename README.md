@@ -5,7 +5,7 @@
 **Assistente de voz para Windows, em português, no estilo Jarvis.**<br>
 Você diz **"Hey Orion"**, uma galáxia aparece acima da barra de tarefas e ele faz o que você pedir no seu PC.
 
-![Versão](https://img.shields.io/badge/versão-1.0.4-8fd3ff?style=flat-square)
+![Versão](https://img.shields.io/badge/versão-1.1.0-8fd3ff?style=flat-square)
 ![Windows](https://img.shields.io/badge/Windows-10%20%7C%2011-0078d4?style=flat-square&logo=windows&logoColor=white)
 ![Python](https://img.shields.io/badge/Python-3-3776ab?style=flat-square&logo=python&logoColor=white)
 ![IA grátis](https://img.shields.io/badge/IA-grátis%20(Groq)-f55036?style=flat-square)
@@ -17,7 +17,7 @@ Você diz **"Hey Orion"**, uma galáxia aparece acima da barra de tarefas e ele 
 </div>
 
 > [!NOTE]
-> **Versão 1.0.4:** Configurações com busca na barra de título, ajuda ao lado de cada tela e a página Temas da barra. Veja o que mudou no [CHANGELOG](CHANGELOG.md).
+> **Versão 1.1.0:** pedidos comuns na hora, voz mais rápida, 25 temas na barra e o Orion Viewer como app separado. Veja o que mudou no [CHANGELOG](CHANGELOG.md).
 
 ---
 
@@ -52,6 +52,9 @@ Você diz **"Hey Orion"**, uma galáxia aparece acima da barra de tarefas e ele 
 - **Organiza pastas** do seu jeito ou sozinho (por tipo, data, regras…)
 - Lê e resume **PDF, Word, PowerPoint, páginas e vídeos do YouTube**
 - Escreve código, roda, lê o erro e corrige; abre no VS Code; instala programas (winget)
+
+**🖼️ Orion Viewer** (app opcional)
+- Abre fotos, vídeos, músicas, textos, planilhas e PDF. Vem com o Orion ou num instalador só dele
 
 **🎬 Criadores**
 - Controla o **OBS**: gravar, pausar, salvar replay, trocar cena, mutar, live
@@ -188,7 +191,7 @@ dados/          SUAS coisas: chaves, memória, configurações e log (nunca vai 
 ferramentas/    parar o Orion, modo terminal, reinstalar dependências
 barra/          código-fonte da barra de tarefas e do menu Iniciar (Rust)
 launcher/       código-fonte do Orion.exe
-instalador/     código-fonte do instalador
+instalador/     código-fonte dos instaladores
 docs/           ajuda de cada tela e guia de plugins
 ```
 

@@ -45,6 +45,8 @@ ACEITAR_NOME_NO_INICIO = False  # True = aceita "Orion, abre..." sem o Hey (disp
 POSICAO_MAXIMA_CHAMADA = 4      # o "Hey Orion" precisa estar nas primeiras palavras da frase
 # Nomes "de verdade": ele também aceita palavras parecidas (Orayon, Oreon, Javis...)
 NOMES_BASE = ["orion", "jarvis"]
+# "Mintaka" só vale escrito assim: aceitar parecidos faria "minta" e "minha taça" chamarem o assistente
+NOMES_EXATOS = ["mintaka", "mintaca", "mintacca", "mintakka", "mentaka", "mintaika"]
 
 # ------------------------------------------------------------
 #  App (bolinha)
@@ -110,7 +112,7 @@ VOLUME_MINIMO = 250
 
 # ------------------------------------------------------------
 #  Programas que o Orion pode abrir (nome falado -> comando/caminho)
-#  Só o que estiver aqui pode ser aberto. Adicione os seus.
+#  Os instalados (Menu Iniciar, Área de Trabalho, Loja) ele já acha sozinho: aqui é só para nomes e caminhos seus.
 # ------------------------------------------------------------
 PROGRAMAS = {
     "bloco de notas": "notepad.exe",
