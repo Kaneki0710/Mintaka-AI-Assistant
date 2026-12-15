@@ -7,6 +7,8 @@
 #endif
 1 ICON "orion.ico"
 2 RCDATA "banner.png"
+3 RCDATA "../barra/temas/fontes/Outfit[wght].ttf"
+4 RCDATA "../barra/temas/fontes/outfit_LICENCA_OFL.txt"
 1 24 "instalador.manifest"
 1 VERSIONINFO
 FILEVERSION VERSAO_RC

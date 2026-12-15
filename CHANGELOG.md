@@ -1,5 +1,26 @@
 # Changelog
 
+## v1.2.4 (15/12/2026)
+**Visual novo nas Configurações, na primeira configuração e no instalador.**
+- Azul-noite com a constelação de Órion, títulos com fonte própria e textos mais claros de ler. Azul mostra o que está ligado; âmbar marca o botão principal.
+- Configurações: cada página de uma categoria tem ícone, as subpáginas têm link de voltar e dá para usar as chaves e os botões pelo teclado.
+- Primeira configuração: o Mintaka responde com o seu nome enquanto você digita, e a constelação acende a cada passo.
+- Instalador: a constelação acende conforme a instalação avança.
+- Corrigido: a lista de fontes da barra saía do cartão, e na janela pequena as últimas páginas do menu ficavam cortadas.
+
+## v1.2.3 (14/12/2026)
+- Avisos no estilo do Mintaka maiores, com brilho ao chegar e o som de notificação do Windows.
+- Clique direito na barra > **Memória**: limpar na hora e fechar programas abertos sem janela.
+- Limpeza automática em **Geral > Memória do PC** (vem desligada).
+
+## v1.2.2 (14/12/2026)
+- Procura atualizações sozinho e avisa quando sai uma versão nova.
+- A página Sobre mostra a versão do Windows, a do Mintaka e o botão Procurar atualizações.
+
+## v1.2.1 (14/12/2026)
+- Busca (Ctrl+F) no Mintaka Viewer.
+- O clique direito nos ícones da setinha abre o menu do próprio app.
+
 ## v1.2.0 (14/12/2026)
 **O Orion agora se chama Mintaka.** É o mesmo app, com nome e ícone novos: suas chaves, memória e configurações continuam.
 

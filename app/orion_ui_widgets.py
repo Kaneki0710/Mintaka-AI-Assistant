@@ -12,13 +12,13 @@ import orion_tema
 def paleta(acento):
     """Cores das janelas do Orion para uma cor de destaque. Os fundos puxam um pouquinho para o destaque."""
     m = orion_tema.mistura
-    return {"FUNDO": m("#0c0d12", acento, 0.03), "LATERAL": m("#09090e", acento, 0.025),
-            "CARTAO": m("#13141b", acento, 0.04), "CARTAO_HOVER": m("#191a23", acento, 0.06),
-            "BORDA": m("#1f2029", acento, 0.10), "SEPARADOR": m("#1a1b23", acento, 0.05),
-            "CONTROLE": m("#1a1b24", acento, 0.05), "CONTROLE_HOVER": m("#22232e", acento, 0.08),
-            "CONTROLE_BORDA": m("#2a2b37", acento, 0.12), "CAMPO": m("#0f1016", acento, 0.03),
-            "NAV_SEL": m("#13141b", acento, 0.16), "NAV_HOVER": m("#121319", acento, 0.05),
-            "ACENTO_SUAVE": m("#13141b", acento, 0.16)}
+    return {"FUNDO": m("#0f1830", acento, 0.015), "LATERAL": m("#0b1226", acento, 0.015),
+            "CARTAO": m("#16213f", acento, 0.02), "CARTAO_HOVER": m("#1c294d", acento, 0.04),
+            "BORDA": m("#26335a", acento, 0.04), "SEPARADOR": m("#202d52", acento, 0.03),
+            "CONTROLE": m("#1e2a4f", acento, 0.03), "CONTROLE_HOVER": m("#273562", acento, 0.05),
+            "CONTROLE_BORDA": m("#3b4a78", acento, 0.06), "CAMPO": m("#0c1429", acento, 0.02),
+            "NAV_SEL": m("#1a2648", acento, 0.05), "NAV_HOVER": m("#121c38", acento, 0.03),
+            "ACENTO_SUAVE": m("#1a2648", acento, 0.12)}
 
 
 _P = paleta(orion_tema.tema()["acento"])
@@ -35,10 +35,10 @@ CAMPO = _P["CAMPO"]
 NAV_SEL = _P["NAV_SEL"]
 NAV_HOVER = _P["NAV_HOVER"]
 ACENTO_SUAVE = _P["ACENTO_SUAVE"]    # fundo do ícone das seções e do que está escolhido
-TEXTO = "#eceef5"
-TEXTO2 = "#a9adbd"
-TEXTO3 = "#6f7386"
-RAIO = 12
+TEXTO = "#f3eee2"                  # claro de estrela, o mesmo do site
+TEXTO2 = "#c3cbe0"
+TEXTO3 = "#97a3c4"
+RAIO = 10
 
 
 def aplicar_paleta(acento):
@@ -65,6 +65,38 @@ def acento_do_windows(padrao="#4cc2ff"):
         return padrao
 
 
+def constelacao_imagem(T, w, h, acesas=8, fundo=None, esc=0.40):
+    """Órion desenhada em PIL: as `acesas` primeiras estrelas do caminho brilham, as outras ficam apagadas.
+    Mintaka (a ponta do cinturão) é a âmbar."""
+    from PIL import Image, ImageDraw, ImageFilter
+    k = 3
+    fundo = fundo or LATERAL
+    m = orion_tema.mistura
+    img = ceu_imagem(T, w, h, fundo, (0.5, 0.48), 0.42, max(10, w * h // 2600), (0.5, 0.5)).resize((w * k, h * k))
+    luz = Image.new("RGB", img.size, "#000000")
+    d, dl = ImageDraw.Draw(img), ImageDraw.Draw(luz)
+    e = h * esc * k
+    pts = [(w * k / 2 + x * e * 1.05, h * k / 2 + (y + 0.09) * e) for x, y, _, _ in orion_tema.ESTRELAS]
+    on = set(CAMINHO[:acesas])
+    for a, b in orion_tema.LINHAS:
+        vivo = a in on and b in on
+        d.line((*pts[a], *pts[b]), fill=m(fundo, T["acento"], 0.6 if vivo else 0.32), width=int(k * 1.2))
+    for i, (x, y) in enumerate(pts):
+        r = orion_tema.ESTRELAS[i][2] * e * 0.0115 + k
+        cor = T["acento2"] if i == 5 else TEXTO
+        if i == 5:
+            r *= 1.45
+        if i in on:
+            dl.ellipse((x - r * 2.6, y - r * 2.6, x + r * 2.6, y + r * 2.6), fill=m("#000000", cor, 0.6))
+        else:
+            cor, r = m(fundo, TEXTO3, 0.75), r * 0.7
+        d.ellipse((x - r, y - r, x + r, y + r), fill=cor)
+    from PIL import ImageChops
+    img = ImageChops.screen(img, luz.filter(ImageFilter.GaussianBlur(e * 0.045)))
+    return img.resize((w, h), Image.LANCZOS)
+
+
+CAMINHO = (1, 0, 2, 5, 4, 3, 6, 7)      # ordem em que as estrelas acendem (segue as linhas)
 _ORBS = {}
 
 
@@ -204,7 +236,122 @@ def _orb_vetor(c, cx, cy, R, T, fase):
 # ============================================================
 #  WIDGETS NO ESTILO WINDOWS 11
 # ============================================================
-def ret_arredondado(c, x1, y1, x2, y2, r, **kw):
+_CANTOS = {}         # pedaços suavizados prontos; as cores são poucas e fixas, então a lista não cresce
+
+
+def _cor(h, a=255):
+    return tuple(int(h[i:i + 2], 16) for i in (1, 3, 5)) + (a,)
+
+
+def _cantos(r, fill, outline, larg):
+    """Os quatro cantos lisos (o Canvas do Tk não suaviza bordas): desenhados 8x maiores e reduzidos."""
+    chave = (r, fill, outline, larg)
+    if chave not in _CANTOS:
+        from PIL import Image, ImageDraw, ImageTk
+        k, L = 8, 2 * r
+        img = Image.new("RGBA", (L * k, L * k), (0, 0, 0, 0))
+        ImageDraw.Draw(img).ellipse((0, 0, L * k - 1, L * k - 1), fill=_cor(outline or fill))
+        if outline:
+            ImageDraw.Draw(img).ellipse((larg * k, larg * k, (L - larg) * k - 1, (L - larg) * k - 1),
+                                        fill=_cor(fill) if fill else (0, 0, 0, 0))
+        img = img.resize((L, L), Image.LANCZOS)
+        _CANTOS[chave] = [ImageTk.PhotoImage(img.crop(q)) for q in ((0, 0, r, r), (r, 0, L, r), (0, r, r, L), (r, r, L, L))]
+    return _CANTOS[chave]
+
+
+def ret_arredondado(c, x1, y1, x2, y2, r, fill="", outline="", width=1, tags=(), **kw):
+    """Retângulo com cantos lisos: quatro cantos prontos e o miolo reto (rápido em qualquer tamanho)."""
+    x1, y1, x2, y2 = round(x1), round(y1), round(x2) + 1, round(y2) + 1
+    r = int(min(r, (x2 - x1) // 2, (y2 - y1) // 2))
+    if kw or r < 2 or not (fill or outline):
+        return _ret_poligono(c, x1, y1, x2 - 1, y2 - 1, r, fill=fill, outline=outline, width=width, tags=tags, **kw)
+    e = max(1, round(width)) if outline and outline != fill else 0
+    ret = c.create_rectangle
+    if fill:
+        ret(x1 + r, y1, x2 - r, y2, fill=fill, outline="", tags=tags)
+        ret(x1, y1 + r, x1 + r, y2 - r, fill=fill, outline="", tags=tags)
+        ret(x2 - r, y1 + r, x2, y2 - r, fill=fill, outline="", tags=tags)
+    if e:
+        for q in ((x1 + r, y1, x2 - r, y1 + e), (x1 + r, y2 - e, x2 - r, y2), (x1, y1 + r, x1 + e, y2 - r),
+                  (x2 - e, y1 + r, x2, y2 - r)):
+            ret(*q, fill=outline, outline="", tags=tags)
+    for img, x, y in zip(_cantos(r, fill, outline if e else "", e), (x1, x2 - r, x1, x2 - r), (y1, y1, y2 - r, y2 - r)):
+        c.create_image(x, y, image=img, anchor="nw", tags=tags)
+
+
+_BOLAS = {}
+
+
+def bola(c, cx, cy, r, fill, outline="", brilho="", tags=()):
+    """Círculo liso, com contorno ou um brilho em volta (a luz da estrela)."""
+    chave = (r, fill, outline, brilho)
+    if chave not in _BOLAS:
+        from PIL import Image, ImageDraw, ImageFilter, ImageTk
+        k, m = 8, r * 3 if brilho else r + 1
+        L, meio = int(2 * m + 1), int(2 * m + 1) * k / 2
+        img = Image.new("RGBA", (L * k, L * k), _cor(brilho or outline or fill or TEXTO, 0))
+        if brilho:
+            q = r * 1.5 * k
+            ImageDraw.Draw(img).ellipse((meio - q, meio - q, meio + q, meio + q), fill=_cor(brilho, 150))
+            img = img.filter(ImageFilter.GaussianBlur(r * 0.6 * k))
+        d, q = ImageDraw.Draw(img), r * k
+        d.ellipse((meio - q, meio - q, meio + q, meio + q), fill=_cor(outline or fill))
+        if outline:
+            q -= 1.2 * k
+            d.ellipse((meio - q, meio - q, meio + q, meio + q), fill=_cor(fill) if fill else (0, 0, 0, 0))
+        _BOLAS[chave] = ImageTk.PhotoImage(img.resize((L, L), Image.LANCZOS))
+    return c.create_image(round(cx), round(cy), image=_BOLAS[chave], tags=tags)
+
+
+def ceu_imagem(T, w, h, fundo, luz=(0.8, 0.0), forca=0.5, estrelas=40, raio=(0.55, 0.95), livre=0.0):
+    """Um pedaço de céu: clarão azul suave que some no fundo e poucas estrelas pequenas (imagem PIL).
+    `livre`: parte da esquerda sem estrelas, onde fica o texto."""
+    import random
+    from PIL import Image, ImageDraw
+    m = orion_tema.mistura
+    pw, ph = max(8, w // 8), max(8, h // 8)
+    masc = Image.new("L", (pw, ph))
+    pix = masc.load()
+    for y in range(ph):
+        for x in range(pw):
+            d = ((x / pw - luz[0]) / raio[0]) ** 2 + ((y / ph - luz[1]) / raio[1]) ** 2
+            pix[x, y] = int(255 * forca * max(0.0, 1 - d) ** 1.6)
+    img = Image.composite(Image.new("RGB", (w, h), m("#31499a", T["acento"], 0.15)), Image.new("RGB", (w, h), fundo),
+                          masc.resize((w, h), Image.BICUBIC))
+    k, rnd = 3, random.Random(7)
+    pontos = Image.new("L", (w * k, h * k), 0)
+    d = ImageDraw.Draw(pontos)
+    for _ in range(estrelas):
+        x, y, q = (livre + (1 - livre) * rnd.random()) * w * k, rnd.random() ** 1.3 * h * k * 0.9, rnd.random()
+        r = (0.45 + 0.6 * q * q) * k
+        d.ellipse((x - r, y - r, x + r, y + r), fill=int(70 + 110 * q))
+    return Image.composite(Image.new("RGB", (w, h), TEXTO), img, pontos.resize((w, h), Image.LANCZOS))
+
+
+class Caixa(tk.Canvas):
+    """Superfície arredondada com widgets dentro (`dentro`); `acender(cor)` troca a borda (foco)."""
+
+    def __init__(self, pai, cor=None, largura=200, altura=34, raio=8, **kw):
+        super().__init__(pai, bg=pai["bg"], highlightthickness=0, width=largura, height=altura, **kw)
+        self.cor, self.raio, self.cor_borda = cor or CAMPO, raio, CONTROLE_BORDA
+        self.dentro = tk.Frame(self, bg=self.cor)
+        self.janela = self.create_window(raio, 3, anchor="nw", window=self.dentro)
+        self.bind("<Configure>", lambda e: self._desenhar())
+
+    def _desenhar(self):
+        w, h = self.winfo_width(), self.winfo_height()
+        if w < 10:
+            return
+        self.itemconfigure(self.janela, width=w - 2 * self.raio, height=h - 6)
+        self.delete("f")
+        ret_arredondado(self, 0, 0, w - 1, h - 1, self.raio, fill=self.cor, outline=self.cor_borda, tags="f")
+
+    def acender(self, cor=None):
+        self.cor_borda = cor or CONTROLE_BORDA
+        self._desenhar()
+
+
+def _ret_poligono(c, x1, y1, x2, y2, r, **kw):
     pts = [x1 + r, y1, x2 - r, y1, x2, y1, x2, y1 + r, x2, y2 - r, x2, y2,
            x2 - r, y2, x1 + r, y2, x1, y2, x1, y2 - r, x1, y1 + r, x1, y1]
     return c.create_polygon(pts, smooth=True, **kw)
@@ -275,7 +422,7 @@ class PainelLinhas(tk.Canvas):
     """Painel de uma seção. No Windows cada widget do Tk é uma janela de verdade e criar cada uma custa caro,
     então título, descrição, separadores e o fundo arredondado são desenhados aqui; só os controles são widgets."""
 
-    CAB = 66             # altura do cabeçalho (ícone, título e subtítulo)
+    CAB = 34             # altura do título da seção (fica fora da superfície)
 
     def __init__(self, pai, icone=None, titulo=None, sub=None, acento=None):
         super().__init__(pai, bg=pai["bg"], highlightthickness=0, height=10)
@@ -284,20 +431,18 @@ class PainelLinhas(tk.Canvas):
         self._tam = None
         self.cab = None
         if titulo:
-            acento = acento or orion_tema.tema()["acento"]
-            self.cab = {"ic_f": None,
-                        "ic": self.create_text(37, 35, text=ICONES.get(icone, icone or ""), font=UI.icone(15),
-                                               fill=acento),
-                        "t": self.create_text(68, 18, text=titulo, anchor="nw", font=UI.fonte(11, "bold"),
-                                              fill=TEXTO),
-                        "s": self.create_text(68, 40, text=sub or "", anchor="nw", font=UI.fonte(9), fill=TEXTO3)}
+            self.cab = {"t": self.create_text(1, 0, text=titulo, anchor="nw", font=UI.titulo(14), fill=TEXTO),
+                        "s": self.create_text(2, 27, text=sub or "", anchor="nw", font=UI.fonte(9), fill=TEXTO3)}
         self.bind("<Configure>", lambda e: self._agendar())
 
-    def adicionar(self, titulo, descricao, cheio=False):
+    def adicionar(self, titulo, descricao, cheio=False, icone=None):
         """Uma linha: título e descrição à esquerda, controle à direita. `cheio`: o controle ocupa a largura toda
         (grades de opções); sem título nem descrição, só ele."""
         ctrl = tk.Frame(self, bg=CARTAO)
-        r = {"realce": None, "y0": 0, "y1": 0, "ctrl": ctrl, "cheio": cheio,
+        if icone:
+            icone = self.create_text(34, 0, text=ICONES.get(icone, icone), font=UI.icone(14),
+                                     fill=orion_tema.tema()["acento"])
+        r = {"realce": None, "ic": icone, "x": 62 if icone else 20, "y0": 0, "y1": 0, "ctrl": ctrl, "cheio": cheio,
              "t": self.create_text(0, 0, text=titulo, anchor="nw", font=UI.fonte(10), fill=TEXTO) if titulo else None,
              "d": self.create_text(0, 0, text=descricao, anchor="nw", font=UI.fonte(9), fill=TEXTO3)
              if descricao else None,
@@ -316,16 +461,20 @@ class PainelLinhas(tk.Canvas):
         W = self.winfo_width()
         if W < 50:
             return
-        y = 8
+        topo_sup = 0
         if self.cab:
-            self.itemconfigure(self.cab["s"], width=max(120, W - 90))
-            y = max(self.CAB, 40 + self._altura(self.cab["s"]) + 14)
-        for r in self.linhas:
+            self.itemconfigure(self.cab["s"], width=max(120, W - 10))
+            topo_sup = max(self.CAB, 27 + self._altura(self.cab["s"]) + 10)
+        y = topo_sup + 6
+        seps = []
+        for n, r in enumerate(self.linhas):
+            if n:
+                seps.append(y)
             cw, ch = r["ctrl"].winfo_reqwidth(), r["ctrl"].winfo_reqheight()
             tem_texto = r["t"] is not None or r["d"] is not None
             # sem espaço para texto e controle lado a lado: o controle desce para baixo do texto
             empilhar = r["cheio"] or W - cw - 60 < 190
-            tw = (W - 40) if empilhar else min(520, W - cw - 60)
+            tw = (W - 20 - r["x"]) if empilhar else min(520, W - cw - 40 - r["x"])
             th = dh = 0
             if r["t"] is not None:
                 self.itemconfigure(r["t"], width=tw)
@@ -343,36 +492,50 @@ class PainelLinhas(tk.Canvas):
                 else:
                     self.coords(r["win"], 20, yc)
             else:
-                h = max(18 + th + dh, ch + 12)
+                h = max(26 + th + dh, ch + 20)
                 topo = y + (h - th - dh) / 2
                 self.coords(r["win"], W - 20 - cw, y + (h - ch) / 2)
             if r["t"] is not None:
-                self.coords(r["t"], 20, topo)
+                self.coords(r["t"], r["x"], topo)
             if r["d"] is not None:
-                self.coords(r["d"], 20, topo + th + (2 if th else 0))
+                self.coords(r["d"], r["x"], topo + th + (2 if th else 0))
+            if r["ic"]:
+                self.coords(r["ic"], 34, y + h / 2)
             r["y0"], r["y1"] = y, y + h
             y += h
-        H = int(y) + 10
+        H = int(y) + 6
         if int(self["height"]) != H:
             self.configure(height=H)
         H = max(H, self.winfo_height())          # esticado pela grade: o fundo vai até embaixo
-        if self._tam != (W, H):
-            self._tam = (W, H)
+        if self._tam != (W, H, seps):
+            self._tam = (W, H, seps)
             self.delete("fundo")
-            ret_arredondado(self, 0, 0, W - 1, H - 1, RAIO, fill=CARTAO, outline=BORDA, tags="fundo")
-            if self.cab:
-                ret_arredondado(self, 18, 16, 56, 54, 10, fill=ACENTO_SUAVE, outline="", tags="fundo")
+            ret_arredondado(self, 0, topo_sup, W - 1, H - 1, RAIO, fill=CARTAO, outline="", tags="fundo")
+            for ys in seps:
+                self.create_line(self.linhas[-1]["x"], ys, W - 20, ys, fill=BORDA, tags="fundo")
             self.tag_lower("fundo")
+            for f in self.find_withtag("fundo")[:1]:
+                self.tag_lower(f)
 
     def _altura(self, item):
         b = self.bbox(item)
         return (b[3] - b[1]) if b else 0
 
+    def passar(self, r):
+        """Acende a linha clicável embaixo do mouse (None: apaga)."""
+        self.delete("hov")
+        if r is not None:
+            ret_arredondado(self, 6, r["y0"] + 3, self.winfo_width() - 7, r["y1"] - 3, 8, fill=CARTAO_HOVER, tags="hov")
+            self.tag_raise("hov", "fundo")
+        for q in self.linhas:
+            for w in (q["ctrl"], *q["ctrl"].winfo_children()):
+                w.configure(bg=CARTAO_HOVER if q is r else CARTAO)
+
     def realcar(self, r, duracao=1.4):
         """Acende a linha por um instante (usado ao chegar pela busca) e apaga aos poucos."""
         W = self.winfo_width()
         self.delete("realce")
-        ret_arredondado(self, 4, r["y0"] + 3, W - 4, r["y1"] - 3, 6, fill=CARTAO_HOVER, outline="", tags="realce")
+        _ret_poligono(self, 4, r["y0"] + 3, W - 4, r["y1"] - 3, 6, fill=CARTAO_HOVER, outline="", tags="realce")
         self.tag_raise("realce", "fundo")
 
         def passo(k):
@@ -660,6 +823,16 @@ class GradeImagens(tk.Canvas):
                 self.create_text(x1 - 14, y1 - 17, text="", font=UI.icone(10), fill=self.acento)
 
 
+def focavel(w, acao):
+    """Tab chega no controle, Espaço ou Enter aciona, e um contorno mostra onde o foco está."""
+    tk.Canvas.configure(w, takefocus=1, highlightthickness=2, highlightbackground=w["bg"], highlightcolor=TEXTO,
+                        scrollregion=(0, 0, 4000, 400))
+    w.xview_moveto(0)          # o desenho começa depois do contorno, sem cortar o canto
+    w.yview_moveto(0)
+    for t in ("<space>", "<Return>"):
+        w.bind(t, lambda e: (acao(), "break")[1])
+
+
 class Alternador(tk.Canvas):
     """Interruptor ligado/desligado (só a chave; a bolinha desliza e a cor acende)."""
 
@@ -668,15 +841,15 @@ class Alternador(tk.Canvas):
         self.valor, self.ao_mudar, self.acento = bool(valor), ao_mudar, acento
         self.pos = 1.0 if self.valor else 0.0
         self.bind("<Button-1>", self._clique)
+        focavel(self, self._clique)
         self._desenhar()
 
     def _desenhar(self):
         p, m = self.pos, orion_tema.mistura
         self.delete("all")
-        ret_arredondado(self, 1, 2, 45, 24, 11, fill=m(CONTROLE, self.acento, p),
-                        outline=m(CONTROLE_BORDA, self.acento, p))
-        r, cx = 7 + p, 12 + 22 * p
-        self.create_oval(cx - r, 13 - r, cx + r, 13 + r, fill=m(TEXTO2, FUNDO, p), outline="")
+        q = round(p * 8) / 8                 # poucas cores no caminho: cada uma é desenhada uma vez só
+        ret_arredondado(self, 1, 1, 44, 24, 12, fill=m(CONTROLE, self.acento, q), outline=m(TEXTO3, self.acento, q))
+        bola(self, 13 + 20 * p, 13, 7 + round(q * 2) / 2, m(TEXTO2, FUNDO, q))
 
     def _clique(self, _=None):
         self.valor = not self.valor
@@ -715,8 +888,8 @@ class Deslizador(tk.Frame):
         c.delete("all")
         c.create_line(10, 12, self.L - 10, 12, fill=CONTROLE_BORDA, width=4, capstyle="round")
         c.create_line(10, 12, x, 12, fill=self.acento, width=4, capstyle="round")
-        c.create_oval(x - 10, 2, x + 10, 22, fill=CONTROLE_HOVER, outline=CONTROLE_BORDA)
-        c.create_oval(x - 5, 7, x + 5, 17, fill=self.acento, outline="")
+        bola(c, x, 12, 9, TEXTO)
+        bola(c, x, 12, 5, self.acento)
         self.rotulo.configure(text=self.formato(self.valor))
 
     def _arrastar(self, e):
@@ -835,6 +1008,7 @@ class Botao(tk.Canvas):
         self.bind("<Enter>", lambda e: self._desenhar(True))
         self.bind("<Leave>", lambda e: self._desenhar(False))
         self.bind("<Button-1>", lambda e: self.comando())
+        focavel(self, lambda: self.comando())
 
     def _desenhar(self, hover):
         tw = _medir(self.fonte, self._texto) + (22 if self.icone else 0)
@@ -842,11 +1016,11 @@ class Botao(tk.Canvas):
         super().configure(width=w)
         self.delete("all")
         if self.acento:
-            cor = _clarear(self.acento, 0.1) if hover else self.acento
-            ret_arredondado(self, 1, 2, w - 1, 32, 8, fill=cor, outline=cor)
+            cor = orion_tema.tema()["acento2"]
+            ret_arredondado(self, 1, 1, w - 2, 32, 8, fill=_clarear(cor, 0.25) if hover else cor)
             frente = FUNDO
         else:
-            ret_arredondado(self, 1, 2, w - 1, 32, 8, fill=CONTROLE_HOVER if hover else CONTROLE, outline=CONTROLE_BORDA)
+            ret_arredondado(self, 1, 1, w - 2, 32, 8, fill=CONTROLE_HOVER if hover else CONTROLE, outline=CONTROLE_BORDA)
             frente = TEXTO
         x = (w - tw) / 2
         if self.icone:
@@ -971,7 +1145,7 @@ class Navegacao(tk.Canvas):
         self.itens, self.atual, self.passando, self.y_sel = {}, None, None, None
         y = 2
         for titulo, itens in grupos:
-            self.create_text(26, y + 18, text=titulo.upper(), anchor="w", fill=TEXTO3, font=UI.fonte(8, "bold"))
+            self.create_text(26, y + 18, text=titulo, anchor="w", fill=TEXTO3, font=UI.fonte(9))
             y += self.GRUPO
             for chave, nome in itens:
                 self.itens[chave] = (y, self.create_text(36, y + self.ITEM / 2, text=ICONES.get(chave, ""),
@@ -1008,12 +1182,8 @@ class Navegacao(tk.Canvas):
         if y is None:
             return
         W = self.winfo_width()
-        ret_arredondado(self, 10, y + 1, W - 10, y + self.ITEM - 1, 10, fill=NAV_SEL,
-                        outline=orion_tema.mistura(NAV_SEL, self.acento, 0.45), tags="sel")
-        sx, sy = W - 28, y + self.ITEM / 2 - 6          # estrela de quatro pontas (a do Orion)
-        self.create_polygon(sx + 6, sy, sx + 7.4, sy + 4.6, sx + 12, sy + 6, sx + 7.4, sy + 7.4, sx + 6, sy + 12,
-                            sx + 4.6, sy + 7.4, sx, sy + 6, sx + 4.6, sy + 4.6, fill=self.estrela, outline="",
-                            tags="sel")
+        ret_arredondado(self, 10, y + 1, W - 10, y + self.ITEM - 1, 9, fill=NAV_SEL, outline="", tags="sel")
+        bola(self, W - 26, y + self.ITEM / 2, 3, self.estrela, brilho=self.estrela, tags="sel")
         self.tag_lower("sel")
 
     def _cores(self):
@@ -1043,50 +1213,57 @@ class Navegacao(tk.Canvas):
         animar(self, 0.2, passo)
 
 
-class Lista(tk.Label):
-    """Caixa de seleção (dropdown) estilo Windows 11."""
+class Lista(tk.Canvas):
+    """Caixa de seleção: mostra a opção em uso e abre um menu com as outras."""
 
     def __init__(self, pai, opcoes, valor, ao_mudar):
+        super().__init__(pai, bg=pai["bg"], highlightthickness=0, width=190, height=34, cursor="hand2")
         self.opcoes, self.ao_mudar = opcoes, ao_mudar
-        nome = dict(opcoes).get(valor, opcoes[0][1])
-        super().__init__(pai, text=f"{nome}  ▾", bg=CONTROLE, fg=TEXTO, font=UI.fonte(10),
-                         padx=12, pady=6, cursor="hand2", anchor="w", width=22, highlightthickness=1,
-                         highlightbackground=CONTROLE_BORDA, highlightcolor=CONTROLE_BORDA)
+        self.nome = dict(opcoes).get(valor, opcoes[0][1])
         self.menu = tk.Menu(self, tearoff=0, bg=CARTAO, fg=TEXTO, activebackground=CONTROLE_HOVER,
                             activeforeground=TEXTO, bd=0, font=UI.fonte(10))
         for chave, rotulo in opcoes:
             self.menu.add_command(label=rotulo, command=lambda k=chave, r=rotulo: self._escolher(k, r))
-        self.bind("<Button-1>", lambda e: self.menu.tk_popup(self.winfo_rootx(), self.winfo_rooty() + self.winfo_height()))
-        self.bind("<Enter>", lambda e: self.configure(bg=CONTROLE_HOVER))
-        self.bind("<Leave>", lambda e: self.configure(bg=CONTROLE))
+        self.bind("<Button-1>", lambda e: self._abrir())
+        self.bind("<Enter>", lambda e: self._desenhar(True))
+        self.bind("<Leave>", lambda e: self._desenhar())
+        focavel(self, self._abrir)
+        self._desenhar()
+
+    def _abrir(self):
+        self.menu.tk_popup(self.winfo_rootx(), self.winfo_rooty() + self.winfo_height())
+
+    def _desenhar(self, hover=False):
+        self.delete("all")
+        ret_arredondado(self, 0, 0, 189, 33, 8, fill=CONTROLE_HOVER if hover else CONTROLE, outline=CONTROLE_BORDA)
+        self.create_text(13, 17, text=self.nome, anchor="w", fill=TEXTO, font=UI.fonte(10))
+        self.create_text(172, 17, text="\ue70d", fill=TEXTO2, font=UI.icone(8))
 
     def _escolher(self, chave, rotulo):
-        self.configure(text=f"{rotulo}  ▾")
+        self.nome = rotulo
+        self._desenhar()
         self.ao_mudar(chave)
 
 
-class Campo(tk.Frame):
-    """Caixa de texto com a linha colorida embaixo quando está em foco."""
+class Campo(Caixa):
+    """Caixa de texto; a borda acende quando está em foco."""
 
     def __init__(self, pai, valor, ao_salvar, acento, largura=24, oculto=False):
-        super().__init__(pai, bg=CONTROLE_BORDA, padx=1, pady=1)
-        miolo = tk.Frame(self, bg=CAMPO)
-        miolo.pack(fill="both")
+        super().__init__(pai)
         self.var = tk.StringVar(value=valor)
-        self.e = tk.Entry(miolo, textvariable=self.var, bg=CAMPO, fg=TEXTO, insertbackground=TEXTO,
+        self.e = tk.Entry(self.dentro, textvariable=self.var, bg=CAMPO, fg=TEXTO, insertbackground=TEXTO,
                           relief="flat", bd=0, highlightthickness=0, font=UI.fonte(10), width=largura,
                           show="•" if oculto else "")
-        self.e.pack(padx=10, pady=6)
-        self.linha = tk.Frame(miolo, height=2, bg=CAMPO)
-        self.linha.pack(fill="x")
+        self.e.pack(fill="both", expand=True, padx=3)
+        self.configure(width=self.e.winfo_reqwidth() + 22)
         self.ao_salvar, self.acento, self.ultimo = ao_salvar, acento, valor
-        self.e.bind("<FocusIn>", lambda e: self.linha.configure(bg=acento))
+        self.e.bind("<FocusIn>", lambda e: self.acender(acento))
         self.e.bind("<FocusOut>", self._salvar)
         self.e.bind("<Return>", self._salvar)
 
     def _salvar(self, _=None):
         try:
-            self.linha.configure(bg=CAMPO)
+            self.acender()
             v = self.var.get().strip()
         except tk.TclError:          # a aba foi trocada e a caixa já não existe
             return
@@ -1106,6 +1283,12 @@ class UI:
 
     @classmethod
     def preparar(cls, raiz):
+        from pathlib import Path
+        ttf = Path(__file__).resolve().parent.parent / "barra" / "temas" / "fontes" / "Outfit[wght].ttf"
+        try:                                   # só para este programa (0x10): nada é instalado no Windows
+            ctypes.windll.gdi32.AddFontResourceExW(str(ttf), 0x10, 0)
+        except OSError:
+            pass
         fams = set(tkfont.families(raiz))
         if "Segoe UI Variable Text" in fams:
             cls.familia = "Segoe UI Variable Text"
@@ -1113,6 +1296,8 @@ class UI:
             cls.titulo_familia = "Segoe UI Variable Display Semibold"
         elif "Segoe UI Variable Display" in fams:
             cls.titulo_familia = "Segoe UI Variable Display"
+        cls.titulo_familia = next((f for f in ("Outfit SemiBold", "Outfit Semibold", "Outfit Medium", "Outfit") if f in fams),
+                                  cls.titulo_familia)
         if "Segoe Fluent Icons" in fams:
             cls.icones = "Segoe Fluent Icons"
 
@@ -1321,7 +1506,7 @@ def confirmar(pai, titulo, texto, so_ok=False, acento="#8fd3ff", sim="Sim, liber
     BarraTitulo(d, bg=CARTAO, titulo="Mintaka", minimizar=False, maximizar=False)
     d.grab_set()
     resultado = {"ok": False}
-    tk.Label(d, text=titulo, bg=CARTAO, fg=TEXTO, font=UI.fonte(14, "bold"), anchor="w").pack(
+    tk.Label(d, text=titulo, bg=CARTAO, fg=TEXTO, font=UI.titulo(16), anchor="w").pack(
         fill="x", padx=24, pady=(22, 8))
     tk.Label(d, text=texto, bg=CARTAO, fg=TEXTO2, font=UI.fonte(10), justify="left", anchor="w",
              wraplength=440).pack(fill="x", padx=24, pady=(0, 20))

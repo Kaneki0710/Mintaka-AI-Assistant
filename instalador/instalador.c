@@ -631,32 +631,39 @@ static int desinstalar(void) {
 }
 
 // ---------------- janela (desenhada à mão com GDI+, sem controles do Windows) ----------------
-// Cores (ARGB) iguais às das Configurações do Orion
-#define C_FUNDO     0xFF0E1117
-#define C_LATERAL   0xFF0A0D12
-#define C_CARTAO    0xFF161B24
-#define C_HOVER     0xFF1C2230
-#define C_BORDA     0xFF232B38
-#define C_CONTROLE  0xFF222A37
-#define C_TEXTO     0xFFF2F5FA
-#define C_TEXTO2    0xFFB9C2D0
-#define C_TEXTO3    0xFF7D889A
-#define C_ACENTO    0xFF8FD3FF
-#define C_ACENTO2   0xFFF6C177
+// Cores (ARGB) iguais às das Configurações (paleta() em app/orion_ui_widgets.py, tema Gelo e ouro)
+#define C_FUNDO     0xFF101A33
+#define C_LATERAL   0xFF0C1429
+#define C_CARTAO    0xFF182442
+#define C_HOVER     0xFF202F54
+#define C_BORDA     0xFF2A3960
+#define C_CONTROLE  0xFF212F54
+#define C_CONTR_HV  0xFF2C3C69
+#define C_CONTR_BD  0xFF405280
+#define C_CAMPO     0xFF0E172D
+#define C_TEXTO     0xFFF3EEE2
+#define C_TEXTO2    0xFFC3CBE0
+#define C_TEXTO3    0xFF97A3C4
+#define C_ACENTO    0xFF8FD3FF            // ligado / escolhido
+#define C_AMBAR     0xFFFFC45E            // agir (botão principal) e a estrela Mintaka
+#define C_AMBAR_HV  0xFFFFD386
 #define C_OK        0xFF4ADE80
-#define C_AVISO     0xFFE8B04A
+#define C_AVISO     0xFFFFC45E
 
 enum { A_ALTERAR, A_DESK, A_INICIO, A_ABRIR, A_VIEWER, A_CANCELAR, A_INSTALAR, A_ABRIR_ORION, A_FECHAR, A_JAN_MIN, A_JAN_X, N_ALVOS };
 static RECT alvo[N_ALVOS];
 static int alvo_ativo[N_ALVOS];
-static int hover = -1;
+static int hover = -1, foco = -1;             // foco: controle escolhido com o Tab
 static ULONG_PTR gdiToken;
 static GpBitmap *banner = NULL;
 static IStream *bannerStream = NULL;
 static GpFontFamily *famTexto = NULL, *famTitulo = NULL;
 
-#define LARG 680
+#define LARG 760
 #define ALT  500
+#define LADO 260                         // painel da constelação, à esquerda
+#define CX   300                         // coluna do conteúdo
+#define CL   428
 
 static void repintar(void) {
     if (hJan) RedrawWindow(hJan, NULL, NULL, RDW_INVALIDATE | RDW_UPDATENOW);
@@ -678,12 +685,15 @@ static GpPath *caminho_arred(float x, float y, float w, float h, float r) {
 }
 
 static void encher(GpGraphics *g, float x, float y, float w, float h, float r, ARGB cor) {
-    GpPath *p = caminho_arred(x, y, w, h, r);
     GpSolidFill *b = NULL;
     GdipCreateSolidFill(cor, &b);
-    GdipFillPath(g, (GpBrush *)b, p);
+    if (r <= 0) GdipFillRectangle(g, (GpBrush *)b, x, y, w, h);       // arco de raio zero não desenha nada
+    else {
+        GpPath *p = caminho_arred(x, y, w, h, r);
+        GdipFillPath(g, (GpBrush *)b, p);
+        GdipDeletePath(p);
+    }
     GdipDeleteBrush((GpBrush *)b);
-    GdipDeletePath(p);
 }
 
 static void contornar(GpGraphics *g, float x, float y, float w, float h, float r, ARGB cor, float esp) {
@@ -732,25 +742,94 @@ static void def_alvo(int id, int x, int y, int w, int h, int ativo) {
 
 static void botao(GpGraphics *g, int id, int x, int y, int w, int h, const wchar_t *t, int principal) {
     int hv = hover == id;
-    ARGB fundo = principal ? (hv ? 0xFFB3E2FF : C_ACENTO) : (hv ? C_HOVER : C_CONTROLE);
-    encher(g, P(x), P(y), P(w), P(h), P(10), fundo);
-    if (!principal) contornar(g, P(x) + 0.5f, P(y) + 0.5f, P(w) - 1, P(h) - 1, P(10), C_BORDA, 1);
-    texto(g, t, x, y, w, h, 14, principal, principal ? 0xFF06121C : C_TEXTO, 1, 0);
+    ARGB fundo = principal ? (hv ? C_AMBAR_HV : C_AMBAR) : (hv ? C_CONTR_HV : C_CONTROLE);
+    encher(g, P(x), P(y), P(w), P(h), P(8), fundo);
+    if (!principal) contornar(g, P(x) + 0.5f, P(y) + 0.5f, P(w) - 1, P(h) - 1, P(8), C_CONTR_BD, 1);
+    texto(g, t, x, y, w, h, 14, principal, principal ? C_FUNDO : C_TEXTO, 1, 0);
     def_alvo(id, x, y, w, h, 1);
 }
 
-static void interruptor(GpGraphics *g, int id, int x, int y, int ligado, const wchar_t *rotulo) {
-    int hv = hover == id;
+// uma linha de opção: texto à esquerda e a chave à direita; a linha inteira é clicável
+#define LINHA 44
+static void opcao(GpGraphics *g, int id, int y, int ligado, const wchar_t *rotulo, int ultima) {
+    int hv = hover == id && !g_ocupado, x = CX + CL - 16 - 44, yc = y + LINHA / 2;
+    if (hv) encher(g, P(CX + 5), P(y + 3), P(CL - 10), P(LINHA - 6), P(8), C_HOVER);
+    texto(g, rotulo, CX + 13, y, CL - 90, LINHA, 14, 0, g_ocupado ? C_TEXTO3 : C_TEXTO, 0, 0);
     if (ligado) {
-        encher(g, P(x), P(y), P(40), P(22), P(11), hv ? 0xFFB3E2FF : C_ACENTO);
-        circulo(g, P(x + 29), P(y + 11), P(6), C_FUNDO);
+        encher(g, P(x), P(yc - 12), P(44), P(24), P(12), g_ocupado ? C_TEXTO3 : C_ACENTO);
+        circulo(g, P(x + 32), P(yc), P(8), C_FUNDO);
     } else {
-        encher(g, P(x), P(y), P(40), P(22), P(11), hv ? C_HOVER : C_CONTROLE);
-        contornar(g, P(x) + 0.5f, P(y) + 0.5f, P(40) - 1, P(22) - 1, P(11), C_TEXTO3, P(1));
-        circulo(g, P(x + 11), P(y + 11), P(5), C_TEXTO2);
+        encher(g, P(x), P(yc - 12), P(44), P(24), P(12), C_CONTROLE);
+        contornar(g, P(x) + 0.5f, P(yc - 12) + 0.5f, P(44) - 1, P(24) - 1, P(12), C_TEXTO3, P(1));
+        circulo(g, P(x + 12), P(yc), P(7), C_TEXTO2);
     }
-    texto(g, rotulo, x + 54, y - 2, 500, 26, 14, 0, hv ? C_TEXTO : C_TEXTO2, 0, 0);
-    def_alvo(id, x, y - 4, 560, 30, !g_ocupado);
+    if (!ultima) encher(g, P(CX + 16), P(y + LINHA), P(CL - 32), 1, 0, C_BORDA);
+    def_alvo(id, CX, y, CL, LINHA, !g_ocupado);
+}
+
+// título na fonte do app (Outfit, dentro do .exe). É variável: só o GDI enxerga o peso "SemiBold", o GDI+ não.
+static void titulo(GpGraphics *g, const wchar_t *t, int x, int y, int w, int tam, ARGB cor, int centro) {
+    HDC dc = NULL;
+    if (GdipGetDC(g, &dc) != Ok) return;
+    wchar_t achada[LF_FACESIZE] = L"";
+    HFONT f = CreateFontW(-S(tam), 0, 0, 0, FW_NORMAL, 0, 0, 0, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, 0, L"Outfit SemiBold");
+    HGDIOBJ velha = SelectObject(dc, f);
+    GetTextFaceW(dc, LF_FACESIZE, achada);
+    if (_wcsnicmp(achada, L"Outfit", 6) != 0) {          // Windows sem fontes variáveis: a do sistema
+        SelectObject(dc, velha);
+        DeleteObject(f);
+        f = CreateFontW(-S(tam), 0, 0, 0, FW_SEMIBOLD, 0, 0, 0, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, 0, L"Segoe UI");
+        velha = SelectObject(dc, f);
+    }
+    RECT r = { S(x), S(y), S(x + w), S(y + tam * 3 / 2) };
+    SetBkMode(dc, TRANSPARENT);
+    SetTextColor(dc, RGB((cor >> 16) & 255, (cor >> 8) & 255, cor & 255));
+    DrawTextW(dc, t, -1, &r, DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX | DT_END_ELLIPSIS | (centro ? DT_CENTER : DT_LEFT));
+    SelectObject(dc, velha);
+    DeleteObject(f);
+    GdipReleaseDC(g, dc);
+}
+
+// brilho em volta de uma estrela acesa
+static void brilho(GpGraphics *g, float cx, float cy, float r, ARGB cor) {
+    GpPath *p = NULL;
+    GpPathGradient *b = NULL;
+    GdipCreatePath(FillModeAlternate, &p);
+    GdipAddPathEllipse(p, cx - r, cy - r, r * 2, r * 2);
+    if (GdipCreatePathGradientFromPath(p, &b) == Ok) {
+        ARGB fora = cor & 0x00FFFFFF;
+        INT n = 1;
+        GdipSetPathGradientCenterColor(b, (cor & 0x00FFFFFF) | 0xA0000000);
+        GdipSetPathGradientSurroundColorsWithCount(b, &fora, &n);
+        GdipFillPath(g, (GpBrush *)b, p);
+        GdipDeleteBrush((GpBrush *)b);
+    }
+    GdipDeletePath(p);
+}
+
+// Órion (mesmos pontos de ESTRELAS em app/orion_tema.py). Começa só com Mintaka acesa; as outras acendem com a instalação.
+static void constelacao(GpGraphics *g, int acesas) {
+    static const float E[8][3] = { { .02f, -.80f, 1.6f }, { -.42f, -.50f, 3.0f }, { .37f, -.43f, 2.2f }, { -.14f, .05f, 2.1f },
+                                   { 0, 0, 2.3f }, { .14f, -.05f, 2.1f }, { -.32f, .62f, 2.1f }, { .42f, .56f, 3.0f } };
+    static const int L[8][2] = { { 0, 1 }, { 0, 2 }, { 1, 3 }, { 2, 5 }, { 3, 4 }, { 4, 5 }, { 3, 6 }, { 5, 7 } };
+    static const int ORDEM[8] = { 5, 4, 3, 1, 0, 2, 7, 6 };
+    float x[8], y[8], e = 138;
+    int on[8] = { 0 };
+    for (int i = 0; i < acesas && i < 8; i++) on[ORDEM[i]] = 1;
+    for (int i = 0; i < 8; i++) { x[i] = P(LADO / 2 + E[i][0] * e * 1.05f); y[i] = P(206 + (E[i][1] + .09f) * e); }
+    for (int i = 0; i < 8; i++) {
+        GpPen *c = NULL;
+        GdipCreatePen1(on[L[i][0]] && on[L[i][1]] ? 0xA08FD3FF : 0x5097A3C4, P(1), UnitPixel, &c);
+        GdipDrawLine(g, c, x[L[i][0]], y[L[i][0]], x[L[i][1]], y[L[i][1]]);
+        GdipDeletePen(c);
+    }
+    for (int i = 0; i < 8; i++) {
+        float r = P(1) * (E[i][2] * 1.5f + 1.2f);
+        ARGB cor = i == 5 ? C_AMBAR : C_TEXTO;
+        if (i == 5) r *= 1.35f;
+        if (on[i]) brilho(g, x[i], y[i], r * 4, cor);
+        circulo(g, x[i], y[i], on[i] ? r : r * .75f, on[i] ? cor : 0xFF6F7A9C);
+    }
 }
 
 // minimizar e fechar no canto, no lugar da barra de título do Windows (estilo Windows 11)
@@ -775,6 +854,7 @@ static void botoes_janela(GpGraphics *g) {
 }
 
 static void desenhar(HDC dc, int W, int H) {
+    (void)W;
     GpGraphics *g = NULL;
     GdipCreateFromHDC(dc, &g);
     GdipSetSmoothingMode(g, SmoothingModeAntiAlias);
@@ -784,99 +864,87 @@ static void desenhar(HDC dc, int W, int H) {
     GdipGraphicsClear(g, C_FUNDO);
     for (int i = 0; i < N_ALVOS; i++) alvo_ativo[i] = 0;
 
-    // faixa do topo: arte da galáxia (gerada pelo build) + nome e versão
-    if (banner) GdipDrawImageRectI(g, (GpImage *)banner, 0, 0, W, S(180));
-    texto(g, PRODUTO, 34, 52, 520, 40, 28, 1, C_TEXTO, 0, 0);
-#if SO_VIEWER
-    const wchar_t *sub = atualizacao ? L"Atualiza\u00e7\u00e3o  \u00b7  suas configura\u00e7\u00f5es ficam como est\u00e3o"
-                                     : L"Fotos, v\u00eddeos, m\u00fasicas, textos, planilhas e PDF num lugar s\u00f3";
-#else
-    const wchar_t *sub = atualizacao ? L"Atualiza\u00e7\u00e3o  \u00b7  suas chaves, mem\u00f3ria e configura\u00e7\u00f5es ficam como est\u00e3o"
-                                     : L"Assistente de voz para o Windows  \u00b7  \"" FRASE L"\"";
-#endif
-    texto(g, sub,
-          35, 92, 560, 24, 13, 0, C_TEXTO2, 0, 0);
-    // selo da versão
-    encher(g, P(36), P(126), P(112), P(24), P(12), 0x3A8FD3FF);
-    texto(g, L"v" VERSAO_PRODUTO, 36, 126, 112, 24, 12, 1, C_ACENTO, 1, 0);
+    // painel da esquerda: céu (imagem gerada pelo build), constelação, nome e versão
+    encher(g, 0, 0, P(LADO), (float)H, 0, C_LATERAL);
+    if (banner) GdipDrawImageRectI(g, (GpImage *)banner, 0, 0, S(LADO), S(ALT));
+    constelacao(g, g_fim ? 8 : g_progresso < 0 ? 1 : 1 + g_progresso * 7 / 100);
+    titulo(g, PRODUTO, 0, 392, LADO, 22, C_TEXTO, 1);
+    texto(g, L"vers\u00e3o " VERSAO_PRODUTO, 0, 426, LADO, 20, 13, 0, C_TEXTO3, 1, 0);
     botoes_janela(g);
 
     if (!g_fim) {
+        titulo(g, atualizacao ? L"Atualizar o " PRODUTO_CURTO : L"Instalar o " PRODUTO_CURTO, CX, 44, CL, 28, C_TEXTO, 0);
+        texto(g, atualizacao
+#if SO_VIEWER
+                  ? L"Suas configura\u00e7\u00f5es ficam como est\u00e3o."
+                  : L"Fotos, v\u00eddeos, m\u00fasicas, textos, planilhas e PDF num lugar s\u00f3.",
+#else
+                  ? L"Suas chaves, mem\u00f3ria e configura\u00e7\u00f5es ficam como est\u00e3o."
+                  : L"Um assistente de voz para o Windows. Chame com \"" FRASE L"\".",
+#endif
+              CX - 3, 88, CL + 10, 22, 14, 0, C_TEXTO2, 0, 0);
+
         // pasta
-        texto(g, L"PASTA DE INSTALA\u00c7\u00c3O", 24, 194, 400, 20, 11, 1, C_TEXTO3, 0, 0);
-        encher(g, P(24), P(218), P(632), P(44), P(12), C_CARTAO);
-        contornar(g, P(24) + 0.5f, P(218) + 0.5f, P(632) - 1, P(44) - 1, P(12), C_BORDA, 1);
-        texto(g, g_pasta, 40, 218, 500, 44, 13, 0, C_TEXTO, 0, 1);
-        if (!g_ocupado) botao(g, A_ALTERAR, 556, 224, 92, 32, L"Alterar", 0);
+        texto(g, L"Pasta", CX - 3, 126, 200, 20, 13, 0, C_TEXTO2, 0, 0);
+        encher(g, P(CX), P(150), P(CL), P(44), P(10), C_CAMPO);
+        contornar(g, P(CX) + 0.5f, P(150) + 0.5f, P(CL) - 1, P(44) - 1, P(10), C_CONTR_BD, 1);
+        texto(g, g_pasta, CX + 11, 150, g_ocupado ? CL - 24 : CL - 116, 44, 13, 0, C_TEXTO, 0, 1);
+        if (!g_ocupado) botao(g, A_ALTERAR, CX + CL - 92, 156, 86, 32, L"Alterar", 0);
 
         // opções
-        interruptor(g, A_DESK, 26, 276, g_desk, L"Criar atalho na \u00c1rea de Trabalho");
+        int y = 210, n = SO_VIEWER ? 2 : 4;
+        encher(g, P(CX), P(y), P(CL), P(LINHA * n), P(10), C_CARTAO);
+        opcao(g, A_DESK, y, g_desk, L"Criar atalho na \u00c1rea de Trabalho", 0);
 #if SO_VIEWER
-        interruptor(g, A_ABRIR, 26, 310, g_abrir, L"Abrir o " NOME_VIEWER L" quando terminar");
+        opcao(g, A_ABRIR, y + LINHA, g_abrir, L"Abrir quando terminar", 1);
         if (g_python[0]) {                           // aqui: o aviso de que o plugin antigo vai sair
-            circulo(g, P(31), P(404), P(4), C_ACENTO);
-            texto(g, g_python, 42, 393, 610, 22, 12, 0, C_TEXTO3, 0, 0);
+            circulo(g, P(CX + 5), P(321), P(4), C_ACENTO);
+            texto(g, g_python, CX + 14, 310, CL - 10, 22, 12, 0, C_TEXTO3, 0, 0);
         }
 #else
-        interruptor(g, A_INICIO, 26, 307, g_inicio, L"Abrir o " NOME_CURTO L" junto com o Windows");
-        interruptor(g, A_ABRIR, 26, 338, g_abrir, L"Abrir o " NOME_CURTO L" quando terminar");
-        interruptor(g, A_VIEWER, 26, 369, g_viewer, L"Instalar tamb\u00e9m o " NOME_VIEWER L" (fotos, v\u00eddeos, m\u00fasicas, textos e PDF)");
-
-        // Python
-        circulo(g, P(31), P(409), P(4), g_python_ok ? C_OK : C_AVISO);
-        texto(g, g_python, 42, 398, 610, 22, 12, 0, C_TEXTO3, 0, 1);
+        opcao(g, A_INICIO, y + LINHA, g_inicio, L"Abrir junto com o Windows", 0);
+        opcao(g, A_ABRIR, y + LINHA * 2, g_abrir, L"Abrir quando terminar", 0);
+        opcao(g, A_VIEWER, y + LINHA * 3, g_viewer, L"Instalar o " NOME_VIEWER L" (fotos, v\u00eddeos e PDF)", 1);
+        if (g_progresso < 0) {                       // Python
+            circulo(g, P(CX + 5), P(407), P(4), g_python_ok ? C_OK : C_AVISO);
+            texto(g, g_python, CX + 14, 396, CL - 10, 22, 12, 0, C_TEXTO3, 0, 1);
+        }
 #endif
 
-        // rodapé
-        GpPen *linha = NULL;
-        GdipCreatePen1(C_BORDA, 1, UnitPixel, &linha);
-        GdipDrawLine(g, linha, 0, P(426), (REAL)W, P(426));
-        GdipDeletePen(linha);
         if (g_progresso >= 0) {
-            texto(g, g_status, 24, 440, 400, 20, 12, 0, C_TEXTO2, 0, 0);
-            encher(g, P(24), P(466), P(400), P(6), P(3), C_CONTROLE);
-            float w = P(400) * (g_progresso / 100.0f);
-            if (w > P(6)) {
-                GpLineGradient *gr = NULL;
-                PointF a = { P(24), 0 }, b = { P(24) + w, 0 };
-                GdipCreateLineBrush(&a, &b, C_ACENTO, C_ACENTO2, WrapModeTileFlipX, &gr);
-                GpPath *p = caminho_arred(P(24), P(466), w, P(6), P(3));
-                GdipFillPath(g, (GpBrush *)gr, p);
-                GdipDeletePath(p);
-                GdipDeleteBrush((GpBrush *)gr);
-            }
+            texto(g, g_status, CX - 3, 430, CL, 20, 13, 0, C_TEXTO2, 0, 0);
+            encher(g, P(CX), P(458), P(CL), P(8), P(4), C_CONTROLE);
+            float w = P(CL) * (g_progresso / 100.0f);
+            if (w > P(8)) encher(g, P(CX), P(458), w, P(8), P(4), C_AMBAR);
         }
         if (!g_ocupado) {
-            botao(g, A_CANCELAR, 440, 444, 100, 38, L"Cancelar", 0);
-            botao(g, A_INSTALAR, 552, 444, 104, 38, atualizacao ? L"Atualizar" : L"Instalar", 1);
+            botao(g, A_CANCELAR, CX + CL - 220, 440, 100, 38, L"Cancelar", 0);
+            botao(g, A_INSTALAR, CX + CL - 112, 440, 112, 38, atualizacao ? L"Atualizar" : L"Instalar", 1);
         }
     } else {
-        // tela final
-        circulo(g, P(340), P(262), P(36), C_ACENTO);
-        GpPen *v = NULL;
-        GdipCreatePen1(0xFF06121C, P(5), UnitPixel, &v);
-        GdipSetPenStartCap(v, LineCapRound);
-        GdipSetPenEndCap(v, LineCapRound);
-        GdipSetPenLineJoin(v, LineJoinRound);
-        PointF pts[3] = { { P(324), P(263) }, { P(336), P(275) }, { P(358), P(250) } };
-        GdipDrawLines(g, v, pts, 3);
-        GdipDeletePen(v);
-        texto(g, atualizacao ? PRODUTO_CURTO L" atualizado!" : L"Tudo pronto!", 0, 312, LARG, 40, 24, 1, C_TEXTO, 1, 0);
+        titulo(g, atualizacao ? PRODUTO_CURTO L" atualizado" : L"Tudo pronto", CX, 44, CL, 28, C_TEXTO, 0);
 #if SO_VIEWER
         texto(g, g_abrir ? L"O " NOME_VIEWER L" est\u00e1 abrindo." : L"Abra pelo Menu Iniciar ou pelo bot\u00e3o abaixo.",
-              0, 352, LARG, 22, 13, 0, C_TEXTO2, 1, 0);
-        texto(g, L"Ele tamb\u00e9m aparece como \"" NOME_ABRIR_COM L"\" no \"Abrir com\" do Windows.", 0, 376, LARG, 22, 13, 0, C_TEXTO3, 1, 0);
+              CX - 3, 88, CL + 10, 22, 14, 0, C_TEXTO2, 0, 0);
+        const wchar_t *frase = L"Abrir com \u203a " NOME_ABRIR_COM, *dica = L"Tamb\u00e9m aparece no clique direito de fotos, v\u00eddeos e PDF.";
 #else
-        texto(g, g_abrir ? L"O " NOME_CURTO L" est\u00e1 abrindo. Na primeira vez ele prepara o que precisa (leva um minutinho)."
-                         : L"Abra o " NOME_CURTO L" pelo Menu Iniciar ou pelo bot\u00e3o abaixo.",
-              0, 352, LARG, 22, 13, 0, C_TEXTO2, 1, 0);
-        texto(g, L"Depois \u00e9 s\u00f3 dizer: \"" FRASE L"\".", 0, 376, LARG, 22, 13, 0, C_TEXTO3, 1, 0);
+        texto(g, g_abrir ? L"O " NOME_CURTO L" est\u00e1 abrindo." : L"Abra pelo Menu Iniciar ou pelo bot\u00e3o abaixo.",
+              CX - 3, 88, CL + 10, 22, 14, 0, C_TEXTO2, 0, 0);
+        const wchar_t *frase = L"\u201c" FRASE L"\u201d", *dica = L"Diga isso e fale o seu pedido logo em seguida.";
+        if (!atualizacao) texto(g, L"A primeira abertura leva cerca de um minuto.", CX - 3, 110, CL + 10, 22, 14, 0, C_TEXTO2, 0, 0);
 #endif
-        if (g_abrir) botao(g, A_FECHAR, 290, 430, 100, 38, L"Concluir", 1);
+        encher(g, P(CX), P(160), P(CL), P(92), P(14), C_CARTAO);
+        titulo(g, frase, CX + 22, 176, CL - 44, 20, C_TEXTO, 0);
+        texto(g, dica, CX + 19, 210, CL - 40, 22, 13, 0, C_TEXTO3, 0, 0);
+        if (g_abrir) botao(g, A_FECHAR, CX + CL - 112, 440, 112, 38, L"Concluir", 1);
         else {
-            botao(g, A_ABRIR_ORION, 220, 430, 136, 38, SO_VIEWER ? L"Abrir agora" : L"Abrir o " NOME_CURTO, 1);
-            botao(g, A_FECHAR, 366, 430, 96, 38, L"Fechar", 0);
+            botao(g, A_FECHAR, CX + CL - 246, 440, 96, 38, L"Fechar", 0);
+            botao(g, A_ABRIR_ORION, CX + CL - 140, 440, 140, 38, SO_VIEWER ? L"Abrir agora" : L"Abrir o " NOME_CURTO, 1);
         }
+    }
+    if (foco >= 0 && alvo_ativo[foco]) {             // contorno de quem está usando o teclado
+        RECT *r = &alvo[foco];
+        contornar(g, r->left - 2.5f, r->top - 2.5f, r->right - r->left + 5.0f, r->bottom - r->top + 5.0f, P(10), C_TEXTO, P(2));
     }
     GdipDeleteGraphics(g);
 }
@@ -985,11 +1053,21 @@ static LRESULT CALLBACK proc(HWND h, UINT m, WPARAM w, LPARAM l) {
         break;
     case WM_LBUTTONUP: {
         int id = alvo_em((short)LOWORD(l), (short)HIWORD(l));
+        foco = -1;
         if (id >= 0) clicar(id);
         return 0;
     }
     case WM_KEYDOWN:
-        if (w == VK_RETURN) clicar(g_fim ? (g_abrir ? A_FECHAR : A_ABRIR_ORION) : A_INSTALAR);
+        if (w == VK_TAB && !g_ocupado) {             // Tab anda pelos controles; Espaço ou Enter aciona
+            int passo_tab = GetKeyState(VK_SHIFT) < 0 ? A_JAN_MIN - 1 : 1;
+            if (foco < 0 && passo_tab != 1) foco = 0;
+            for (int i = 0; i < A_JAN_MIN; i++) {
+                foco = (foco + passo_tab) % A_JAN_MIN;
+                if (alvo_ativo[foco]) break;
+            }
+            InvalidateRect(h, NULL, FALSE);
+        } else if ((w == VK_SPACE || w == VK_RETURN) && foco >= 0 && alvo_ativo[foco]) clicar(foco);
+        else if (w == VK_RETURN && !g_ocupado) clicar(g_fim ? (g_abrir ? A_FECHAR : A_ABRIR_ORION) : A_INSTALAR);
         else if (w == VK_ESCAPE && !g_ocupado) DestroyWindow(h);
         return 0;
     case WM_CLOSE:
@@ -1013,6 +1091,13 @@ static void carregar_banner(HINSTANCE hi) {
     if (bannerStream) GdipCreateBitmapFromStream(bannerStream, &banner);
 }
 
+static void carregar_fonte(HINSTANCE hi) {            // vale só para este programa, nada é instalado no Windows
+    HRSRC r = FindResourceW(hi, MAKEINTRESOURCEW(3), (LPCWSTR)RT_RCDATA);
+    HGLOBAL hg = r ? LoadResource(hi, r) : NULL;
+    DWORD n = 0;
+    if (hg) AddFontMemResourceEx(LockResource(hg), SizeofResource(hi, r), NULL, &n);
+}
+
 static void barra_escura(HWND h) {
     typedef HRESULT (WINAPI *DwmSet)(HWND, DWORD, LPCVOID, DWORD);
     HMODULE d = LoadLibraryW(L"dwmapi.dll");
@@ -1021,7 +1106,7 @@ static void barra_escura(HWND h) {
     if (f) {
         BOOL sim = TRUE;
         f(h, 20, &sim, sizeof(sim));                           // barra de título escura
-        COLORREF cor = RGB(0x0E, 0x11, 0x17);
+        COLORREF cor = RGB((C_LATERAL >> 16) & 255, (C_LATERAL >> 8) & 255, C_LATERAL & 255);
         f(h, 35, &cor, sizeof(cor));                           // cor da barra (Windows 11)
     }
 }
@@ -1048,6 +1133,7 @@ int WINAPI wWinMain(HINSTANCE hi, HINSTANCE hp, PWSTR cmd, int show) {
     if (GdipCreateFontFamilyFromName(L"Segoe UI", NULL, &famTexto) != Ok) GdipGetGenericFontFamilySansSerif(&famTexto);
     if (GdipCreateFontFamilyFromName(L"Segoe UI Semibold", NULL, &famTitulo) != Ok) famTitulo = famTexto;
     carregar_banner(hi);
+    carregar_fonte(hi);
 
     HDC tela = GetDC(NULL);
     dpi = GetDeviceCaps(tela, LOGPIXELSY);

@@ -32,6 +32,9 @@ from orion_ui_widgets import (
     TEXTO3,
     UI,
     animar,
+    Caixa,
+    ceu_imagem,
+    constelacao_imagem,
     desenhar_orb_leve,
     ret_arredondado,
 )
@@ -98,7 +101,7 @@ def trazer_para_frente(top):
 #  JANELA
 # ============================================================
 class Configuracoes(PaginasConfig):
-    CAB_ALT = 84            # altura do topo da área (título e subtítulo)
+    CAB_ALT = 96            # altura do topo da área (título e subtítulo)
     LADO = 250              # largura da coluna da direita
     PRINCIPAL = 820         # largura máxima dos cartões (controle perto do texto)
 
@@ -137,10 +140,15 @@ class Configuracoes(PaginasConfig):
         lateral.pack(side="left", fill="y")
         lateral.pack_propagate(False)
         # topo: só o ícone do Orion, grande e centralizado (nome e versão ficam no cartão do pé)
-        cab = tk.Canvas(lateral, height=96, width=218, bg=LATERAL, highlightthickness=0)
+        cab = tk.Canvas(lateral, height=128, width=218, bg=LATERAL, highlightthickness=0)
         cab.pack(fill="x", padx=16, pady=(10, 10))
         self.mini = cab
-        self._desenhar_mini(cab, 109, 48, 44)
+        try:
+            from PIL import ImageTk
+            self._img_ceu = ImageTk.PhotoImage(constelacao_imagem(orion_tema.tema(), 218, 128, fundo=LATERAL, esc=0.5))
+            cab.create_image(109, 64, image=self._img_ceu)
+        except Exception:
+            self._desenhar_mini(cab, 109, 64, 44)
 
         grupos = [("Assistente", [("geral", "Geral"), ("voz", "Voz e áudio"), ("escuta", "Escuta e ativação"),
                                   ("aparencia", "Aparência")]),
@@ -173,8 +181,14 @@ class Configuracoes(PaginasConfig):
         self.nav.pack(fill="x", pady=(2, 0))
 
         def caber(e):        # janela baixa: o menu vale mais que o cartão de status
-            cabe = e.height >= 120 + int(self.nav["height"]) + 66
-            if cabe != bool(self.cartao_status.winfo_ismapped()):
+            # baixa demais: sai a constelação para todas as páginas caberem
+            if (e.height >= 152 + int(self.nav["height"])) != bool(cab.winfo_manager()):
+                if cab.winfo_manager():
+                    cab.pack_forget()
+                else:
+                    cab.pack(fill="x", padx=16, pady=(10, 10), before=self.nav)
+            cabe = e.height >= 152 + int(self.nav["height"]) + 66
+            if cabe != bool(self.cartao_status.winfo_manager()):
                 if cabe:
                     self.cartao_status.pack(side="bottom", fill="x", padx=14, pady=(6, 14), before=self.nav)
                 else:
@@ -188,8 +202,16 @@ class Configuracoes(PaginasConfig):
         # topo da área: título e subtítulo da página (a busca fica na barra de título, fixa)
         self.cabecalho = tk.Canvas(direita, height=self.CAB_ALT, bg=FUNDO, highlightthickness=0)
         self.cabecalho.pack(fill="x")
-        self.titulo = self.cabecalho.create_text(30, 36, text="", anchor="w", fill=TEXTO, font=UI.titulo(20))
-        self.subtitulo = self.cabecalho.create_text(31, 66, text="", anchor="w", fill=TEXTO3, font=UI.fonte(10))
+        try:            # um pedaço de céu atrás do título, some antes do conteúdo (uma imagem só, parada)
+            from PIL import ImageTk
+            self._img_topo = ImageTk.PhotoImage(ceu_imagem(orion_tema.tema(), 1400, self.CAB_ALT, FUNDO, (0.8, 0.0), 0.42, 26, livre=0.64))
+            ceu = self.cabecalho.create_image(0, 0, image=self._img_topo, anchor="ne")
+            self.cabecalho.bind("<Configure>", lambda e: self.cabecalho.coords(ceu, e.width, 0))
+        except Exception:
+            pass
+        self.trilha = self.cabecalho.create_text(23, 16, text="", anchor="w", fill=self.acento, font=UI.fonte(9))
+        self.titulo = self.cabecalho.create_text(15, 36, text="", anchor="w", fill=TEXTO, font=UI.titulo(24))
+        self.subtitulo = self.cabecalho.create_text(16, 66, text="", anchor="w", fill=TEXTO3, font=UI.fonte(10))
         self._criar_busca(self.barra_titulo)
         top._posicionar_busca = self._posicionar_busca
         area = tk.Frame(direita, bg=FUNDO)
@@ -253,11 +275,11 @@ class Configuracoes(PaginasConfig):
         ponto da caixa (borda, lupa, dica) foca o campo com focus_force, que vale mesmo vindo de outra janela."""
         c.delete("busca")                  # recriada (troca de tema): a caixa antiga já foi destruída com a janela
         # filha da janela (não da barra): ao recriar, some junto com o resto; a barra continua
-        self.caixa_busca = caixa = tk.Frame(self.top, bg=CONTROLE_BORDA, padx=1, pady=1, cursor="xterm")
-        miolo = tk.Frame(caixa, bg=CAMPO, cursor="xterm")
-        miolo.pack(fill="both", expand=True)
+        self.caixa_busca = caixa = Caixa(self.top, altura=32, raio=9, cursor="xterm")
+        caixa.configure(bg=LATERAL)
+        miolo = caixa.dentro
         lupa = tk.Label(miolo, text="", bg=CAMPO, fg=TEXTO3, font=UI.icone(10), cursor="xterm")
-        lupa.pack(side="left", padx=(12, 8))
+        lupa.pack(side="left", padx=(5, 8))
         self.var_busca = tk.StringVar()
         self.campo_busca = tk.Entry(miolo, textvariable=self.var_busca, bg=CAMPO, fg=TEXTO, insertbackground=TEXTO,
                                     relief="flat", bd=0, highlightthickness=0, font=UI.fonte(10))
@@ -272,9 +294,9 @@ class Configuracoes(PaginasConfig):
         e.bind("<Escape>", lambda ev: self.var_busca.set(""))
         e.bind("<Return>", lambda ev: self._abrir_primeiro())
         e.bind("<FocusIn>", self._busca_focada)
-        e.bind("<FocusOut>", lambda ev: (caixa.configure(bg=CONTROLE_BORDA), self._mostrar_dica()))
+        e.bind("<FocusOut>", lambda ev: (caixa.acender(), self._mostrar_dica()))
         self._janela_busca = c.create_window(0, 0, anchor="center", window=caixa, width=420, height=32, tags="busca")
-        caixa.lift(c)
+        tk.Misc.lift(caixa, c)
         self.top.after_idle(self._posicionar_busca)
 
     def _focar_busca(self, _e=None):
@@ -283,7 +305,7 @@ class Configuracoes(PaginasConfig):
         return "break"
 
     def _busca_focada(self, _e=None):
-        self.caixa_busca.configure(bg=self.acento)
+        self.caixa_busca.acender(self.acento)
         self.dica_busca.place_forget()
         # monta o índice ao focar (antes de digitar): a primeira busca já sai na hora
         if self._indice is None:
@@ -293,7 +315,7 @@ class Configuracoes(PaginasConfig):
         if self.var_busca.get() or self.top.focus_get() is self.campo_busca:
             self.dica_busca.place_forget()
         else:
-            self.dica_busca.place(x=36, rely=0.5, anchor="w")
+            self.dica_busca.place(x=29, rely=0.5, anchor="w")
 
     def _posicionar_busca(self):
         """Busca fixa no meio da barra de título (entre o nome da janela e os botões do Windows)."""
@@ -353,7 +375,7 @@ class Configuracoes(PaginasConfig):
         y = 2
         n = 0
         for titulo, itens in self._lado_itens:
-            y = c.bbox(c.create_text(0, y, text=titulo, anchor="nw", fill=TEXTO, font=UI.fonte(11, "bold"),
+            y = c.bbox(c.create_text(0, y, text=titulo, anchor="nw", fill=TEXTO, font=UI.titulo(12),
                                      width=larg))[3] + 10
             for texto, destino in itens:
                 n += 1
@@ -395,7 +417,7 @@ class Configuracoes(PaginasConfig):
         if c.winfo_width() < 40:
             return
         c.delete("all")
-        c.create_text(8, 16, text=config.NOME_ASSISTENTE.upper(), anchor="w", fill=TEXTO, font=UI.titulo(12), tags="nome")
+        c.create_text(8, 16, text=config.NOME_ASSISTENTE, anchor="w", fill=TEXTO, font=UI.titulo(13), tags="nome")
         texto_v = f"v{J.CAMINHOS.VERSAO}"
         x = c.bbox("nome")[2] + 8
         wv = tkfont.Font(font=UI.fonte(8, "bold")).measure(texto_v) + 14
@@ -556,7 +578,7 @@ class Configuracoes(PaginasConfig):
         self.bloco(painel, True)
         alvos = []
         for sid, titulo, desc, icone, _secoes in self.SUBPAGINAS[pai]:
-            r = painel.adicionar(titulo, desc)
+            r = painel.adicionar(titulo, desc, icone=icone)
             destino = f"{pai}/{sid}"
             seta = tk.Label(r["ctrl"], text="\ue76c", bg=CARTAO, fg=TEXTO3, font=UI.icone(11), cursor="hand2")
             seta.pack(side="left", padx=(0, 4))
@@ -566,28 +588,40 @@ class Configuracoes(PaginasConfig):
 
         def em(y):
             return next((d for r, d in alvos if r["y0"] <= y < r["y1"]), None)
-        painel.bind("<Motion>", lambda e: painel.configure(cursor="hand2" if em(e.y) else ""))
-        painel.bind("<Leave>", lambda e: painel.configure(cursor=""))
+        sobre = [None]
+
+        def passar(y):
+            r = next((r for r, _ in alvos if y is not None and r["y0"] <= y < r["y1"]), None)
+            if r is not sobre[0]:
+                sobre[0] = r
+                painel.configure(cursor="hand2" if r else "")
+                painel.passar(r)
+        painel.bind("<Motion>", lambda e: passar(e.y))
+        painel.bind("<Leave>", lambda e: e.detail != "NotifyInferior" and passar(None))
         painel.bind("<Button-1>", lambda e: (lambda d: d and self.mostrar(d))(em(e.y)))
 
     def _trocar_titulo(self, titulo, sub, voltar=None):
         """O título da página entra deslizando e acendendo. `voltar`: clicar no título volta para essa página
         (o caminho "Barra de tarefas  ›  Menu Iniciar" do Windows 11)."""
         c = self.cabecalho
+        acima, _, resto = titulo.rpartition("  ›  ")        # "Barra de tarefas › Estilo": a de cima vira o link de volta
+        titulo = resto or titulo
+        c.itemconfigure(self.trilha, text=f"‹  {acima.replace('  ›  ', ' › ')}" if acima else "")
+        desce = 7 if acima else 0
         c.itemconfigure(self.titulo, text=titulo)
         c.itemconfigure(self.subtitulo, text=sub)
         for ev in ("<Button-1>", "<Enter>", "<Leave>"):
-            c.tag_unbind(self.titulo, ev)
+            c.tag_unbind(self.trilha, ev)
         c.configure(cursor="")
         if voltar:
-            c.tag_bind(self.titulo, "<Button-1>", lambda e: self.mostrar(voltar))
-            c.tag_bind(self.titulo, "<Enter>", lambda e: c.configure(cursor="hand2"))
-            c.tag_bind(self.titulo, "<Leave>", lambda e: c.configure(cursor=""))
+            c.tag_bind(self.trilha, "<Button-1>", lambda e: self.mostrar(voltar))
+            c.tag_bind(self.trilha, "<Enter>", lambda e: c.configure(cursor="hand2"))
+            c.tag_bind(self.trilha, "<Leave>", lambda e: c.configure(cursor=""))
 
         def passo(k):
             d = 14 * (1 - k)
-            c.coords(self.titulo, 30 + d, 36)
-            c.coords(self.subtitulo, 31 + d, 66)
+            c.coords(self.titulo, 22 + d, 38 + desce)
+            c.coords(self.subtitulo, 23 + d, 68 + desce)
             c.itemconfigure(self.titulo, fill=orion_tema.mistura(FUNDO, TEXTO, k))
             c.itemconfigure(self.subtitulo, fill=orion_tema.mistura(FUNDO, TEXTO3, k))
         animar(c, 0.22, passo)
@@ -623,8 +657,8 @@ class Configuracoes(PaginasConfig):
         W = frame.winfo_width()
         if W < 50:
             W = max(400, self.rolagem.winfo_width() - 22)
-        E = 14
-        cols = 2 if W >= 760 else 1
+        E = 30
+        cols = 1                  # uma coluna só: o olho desce reto e os controles alinham
         L = (W - E * (cols - 1)) / cols
         alt = [0] * cols
         for w, largo in frame._blocos:
@@ -657,6 +691,8 @@ class Configuracoes(PaginasConfig):
             return None
         largo = largo or getattr(self, "_filtro", None) is not None      # subpágina: seções de ponta a ponta
         ic, sb = self.SECOES.get(texto, (None, None))
+        if len(getattr(self, "_filtro", None) or ()) == 1:      # o título da página já diz o nome
+            texto = None
         self._painel = PainelLinhas(self.conteudo, icone or ic or "geral", texto, sub if sub is not None else sb,
                                     self.acento)
         self.bloco(self._painel, largo)

@@ -17,6 +17,8 @@ import jarvis as J
 import orion_tema
 
 from orion_ui_widgets import (
+    Caixa,
+    bola,
     GradeImagens,
     BarraTitulo,
     Alternador,
@@ -143,17 +145,17 @@ class PaginasConfig:
         "barra": [
             ("estilo", "Estilo", "Estilo da barra, estilo do menu Iniciar e opções do Dock.", "barra",
              ["Geral", "Estilo Dock", "Menu Iniciar"]),
-            ("pesquisa", "Pesquisa do Iniciar", "Arquivos, pastas de busca, subpastas e pesquisa na web.", "conversa",
+            ("pesquisa", "Pesquisa do Iniciar", "Arquivos, pastas de busca, subpastas e pesquisa na web.", "\ue721",
              ["Pesquisa do Iniciar", "Pastas da pesquisa"]),
             ("layout", "Layout e tamanho", "Posição, alinhamento, altura, ícones e cantos.", "tamanho", ["Layout"]),
             ("cores", "Cores e transparência", "Destaque, fundo, opacidade, fonte e efeito vidro.", "aparencia", ["Cores"]),
-            ("itens", "Itens da barra e relógio", "O que aparece na barra e o formato da hora.", "olho",
+            ("itens", "Itens da barra e relógio", "O que aparece na barra e o formato da hora.", "\ue8fd",
              ["Itens exibidos", "Relógio"]),
             ("notificacoes", "Notificações", "Sino com contador e avisos no estilo do Mintaka.", "sino",
              ["Notificações da barra"]),
             ("monitores", "Vários monitores", "Em quais telas a barra e o dock aparecem.", "monitor", ["Monitores"]),
             ("comportamento", "Comportamento e animações", "Tela cheia, cliques, roda do mouse, animações e orb.",
-             "mao", ["Comportamento", "Animações e orb"]),
+             "\ue962", ["Comportamento", "Animações e orb"]),
         ],
     }
 
@@ -584,8 +586,8 @@ class PaginasConfig:
             for i, cor in enumerate(cores):
                 x = 4 + i * 30 + 13
                 if cor.lower() == (sel or "").lower():
-                    c.create_oval(x - 13, 2, x + 13, 28, outline=TEXTO, width=2)
-                c.create_oval(x - 9, 6, x + 9, 24, fill=cor, outline=CONTROLE_BORDA)
+                    bola(c, x, 15, 12, pai["bg"], TEXTO)
+                bola(c, x, 15, 9, cor, CONTROLE_BORDA)
 
         def clique(e):
             i = (e.x - 4) // 30
@@ -823,8 +825,8 @@ class PaginasConfig:
                                          40, 100, 5, lambda v: f"{int(v)}%").pack())
         self.linha("legenda", "Fonte da barra", "Usada no relógio e nos nomes. Se não estiver instalada, a barra usa "
                    "Segoe UI.",
-                   lambda p: Seletor(p, [(f, f) for f in self._fontes_barra(b["fonte"])],
-                                     b["fonte"], lambda v: self._barra(fonte=v), self.acento).pack())
+                   lambda p: Lista(p, [(f, f) for f in self._fontes_barra(b["fonte"])],
+                                   b["fonte"], lambda v: self._barra(fonte=v)).pack())
         self.linha("olho", "Efeito vidro", "Desfoca o conteúdo atrás da barra. Recomendado com opacidade abaixo de 80%.",
                    lambda p: Alternador(p, b["efeito_vidro"], lambda v: self._barra(efeito_vidro=v), self.acento).pack())
         self.secao("Monitores")
@@ -1022,15 +1024,16 @@ class PaginasConfig:
         if cfg is not None:
             self._pagina_config_plugin(cfg)
             return
-        caixa = tk.Frame(topo, bg=CONTROLE_BORDA, padx=1, pady=1)
+        caixa = Caixa(topo, largura=232)
         caixa.pack(side="right")
-        miolo = tk.Frame(caixa, bg=CAMPO)
-        miolo.pack()
+        miolo = caixa.dentro
         tk.Label(miolo, text="", bg=CAMPO, fg=TEXTO3, font=UI.icone(10)).pack(side="left", padx=(10, 0))
         var = tk.StringVar(value=getattr(self, "_busca_plugins", ""))
         entrada = tk.Entry(miolo, textvariable=var, bg=CAMPO, fg=TEXTO, insertbackground=TEXTO, relief="flat", bd=0,
                            highlightthickness=0, font=UI.fonte(10), width=24)
-        entrada.pack(side="left", padx=8, pady=5)
+        entrada.pack(side="left", padx=8, pady=3)
+        entrada.bind("<FocusIn>", lambda e: caixa.acender(self.acento))
+        entrada.bind("<FocusOut>", lambda e: caixa.acender())
         dica = tk.Label(miolo, text="Buscar plugin", bg=CAMPO, fg=TEXTO3, font=UI.fonte(10), cursor="xterm")
         dica.bind("<Button-1>", lambda e: entrada.focus_set())
 
@@ -1299,7 +1302,7 @@ class PaginasConfig:
             cv.delete("all")
             ret_arredondado(cv, 0, 0, W - 1, 149, 12, fill=CARTAO, outline=BORDA)
             cv.create_image(85, 75, image=orb_imagem(self._tema(), 54))
-            cv.create_text(162, 58, text=config.NOME_ASSISTENTE.upper(), anchor="w", fill=TEXTO, font=UI.titulo(24))
+            cv.create_text(162, 58, text=config.NOME_ASSISTENTE, anchor="w", fill=TEXTO, font=UI.titulo(24))
             cv.create_text(163, 94, text=config.SIGNIFICADO_NOME, anchor="w", fill=TEXTO2, font=UI.fonte(10),
                            width=max(200, W - 190))
         cv.bind("<Configure>", desenhar)
