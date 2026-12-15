@@ -319,7 +319,7 @@ fn abrir_nota(n: &UserNotification, id: u32, icones: &mut HashMap<String, isize>
     }
     let quando = n.CreationTime().map(|d| d.UniversalTime / 10_000_000).unwrap_or_else(|_| agora());
     let icone = if aumid.is_empty() { 0 } else {
-        *icones.entry(aumid.clone()).or_insert_with(|| crate::shell::icone(&format!("shell:AppsFolder\\{aumid}"), 32))
+        *icones.entry(aumid.clone()).or_insert_with(|| crate::shell::icone(&format!("shell:AppsFolder\\{aumid}"), 48))
     };
     let titulo = if linhas.is_empty() { "Nova notificação".into() } else { linhas.remove(0) };
     Some(Nota { id, app, aumid, titulo, texto: linhas.join("\n"), quando, icone })
@@ -329,7 +329,7 @@ fn abrir_nota(n: &UserNotification, id: u32, icones: &mut HashMap<String, isize>
 fn trabalho_exemplo() {
     unsafe { windows_sys::Win32::System::Com::CoInitializeEx(std::ptr::null(), 0) };
     let g = agora();
-    let icone = |p: &str| crate::shell::icone(p, 32);
+    let icone = |p: &str| crate::shell::icone(p, 48);
     let (bloco, calc, pasta) = (icone("C:\\Windows\\notepad.exe"), icone("C:\\Windows\\System32\\calc.exe"), icone("C:\\Windows\\explorer.exe"));
     let nova = |id, app: &str, titulo: &str, texto: &str, ha: i64, icone| Nota {
         id, app: app.into(), aumid: format!("Exemplo.{app}"), titulo: titulo.into(), texto: texto.into(), quando: g - ha, icone };

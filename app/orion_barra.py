@@ -95,7 +95,9 @@ PADRAO = {
     "busca_pastas": ["shell:Desktop", "shell:Personal", "shell:Downloads", "shell:My Pictures", "shell:My Music",
                      "shell:My Video"],
     # sino das notificações; notif_avisos troca os avisos do Windows pelos do Orion (só liga se a pessoa quiser)
-    "mostrar_notificacoes": True, "notif_avisos": False,
+    "mostrar_notificacoes": True, "notif_avisos": False, "notif_som": True,
+    # limpeza automática da memória: ligada, acima de quantos %, de quantos em quantos minutos no mínimo, avisar
+    "memoria_auto": False, "memoria_limite": 80, "memoria_intervalo": 10, "memoria_avisar": False,
     "musica": False,             # o que está tocando (o plugin Música liga)
     "mac_ampliar": True, "mac_ampliacao": 1.6, "dock_ocultar": False, "topo_altura": 28, "topo_mostrar_app": True,
     "fonte": "JetBrains Mono",

@@ -15,6 +15,7 @@ mod painel;
 mod shell;
 mod sistema;
 mod monitor;
+mod memoria;
 mod perfil;
 mod monitor_painel;
 mod musica;
@@ -851,7 +852,9 @@ unsafe fn wndproc_dentro(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESUL
                     if !seguir {
                         KillTimer(hwnd, T_ORB);
                     } else {
-                        SetTimer(hwnd, T_ORB, if rapido { 33 } else { 66 }, None);
+                        // dock ou barra escondidos: ninguém vê a bolinha, então só confere de vez em quando
+                        let some = com_app(|a| a.orb_escondida()).unwrap_or(false);
+                        SetTimer(hwnd, T_ORB, if some { 300 } else if rapido { 33 } else { 66 }, None);
                     }
                 }
                 T_AREA => {
@@ -1139,6 +1142,10 @@ unsafe fn wndproc_dentro(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESUL
             chegou_notificacao(hwnd);
             0
         }
+        memoria::WM_MEMORIA => {
+            avisar_memoria();
+            0
+        }
         WM_ORION_FECHAR => {
             DestroyWindow(hwnd);
             0
@@ -1376,6 +1383,8 @@ fn main() {
         app.montar();
         app.cuidar_topo();
         monitor::ligar(app.monitor_ligado());
+        memoria::automatica(hwnd, &app.cfg);
+        memoria::preparar();
         APP.with(|a| *a.borrow_mut() = Some(app));
         bandeja::ao_soltar(soltar_na_barra);
         if setinha {

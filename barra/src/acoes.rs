@@ -220,8 +220,51 @@ pub(crate) fn chegou_notificacao(hwnd: HWND) {
         return;
     }
     novas.retain(|n| !notif::avisos::silenciado(&n.aumid));
-    if let Some(a) = ancora {
+    if let (Some(a), false) = (ancora, novas.is_empty()) {
+        if com_app(|a| a.cfg.notif_som).unwrap_or(false) {
+            memoria::som_de_aviso();
+        }
         notif_painel::avisar(a, novas);
+    }
+}
+
+/// A limpeza de memória terminou: conta o resultado num aviso (no sino, ou no canto de cima se ele estiver em outra barra).
+pub(crate) fn avisar_memoria() {
+    let Some((titulo, texto)) = memoria::pegar_recado() else { return };
+    let ancora = com_app(|a| a.ancora_sino().unwrap_or_else(|| {
+        let mut mi: MONITORINFO = unsafe { std::mem::zeroed() };
+        mi.cbSize = std::mem::size_of::<MONITORINFO>() as u32;
+        unsafe { GetMonitorInfoW(MonitorFromWindow(a.hwnd, MONITOR_DEFAULTTONEAREST), &mut mi) };
+        let m = mi.rcMonitor;
+        notif_painel::Ancora { botao: RECT { left: m.right - a.px(60), top: m.top, right: m.right, bottom: m.top + a.px(a.cfg.topo_altura) }, lado: 3, esc: a.escala,
+                               fundo: cor(&a.cfg.cor_fundo, 0x101010), destaque: a.destaque(), texto: cor(&a.cfg.cor_texto, 0xffffff), face_icones: a.face_icones.clone() }
+    }));
+    if let Some(a) = ancora {
+        notif_painel::avisar(a, vec![notif::Nota { id: u32::MAX, app: "Memória".into(), aumid: String::new(), titulo, texto, quando: notif::agora(), icone: 0 }]);
+    }
+}
+
+/// Submenu "Memória": limpar agora, limpar sozinho e os apps abertos sem janela (clicar fecha).
+fn itens_memoria(parados: &[memoria::Parado]) -> contexto::Item {
+    use contexto::Item as I;
+    let (auto, limite) = com_app(|a| (a.cfg.memoria_auto, memoria::limite(&a.cfg))).unwrap_or((false, 80));
+    let mut v = vec![I::novo(80, "Limpar agora", "\u{EA99}"), I::marca(81, &format!("Limpar sozinho acima de {limite}%"), auto), I::separador()];
+    if parados.is_empty() {
+        v.push(I::novo(0, "Nenhum app aberto sem janela", "").desligado());
+    } else {
+        v.push(I::novo(0, "Abertos sem janela (clique para fechar)", "").desligado());
+        v.extend(parados.iter().enumerate().map(|(i, p)| I::novo(130 + i, &format!("{}   {} MB", p.nome, p.mb), "\u{E8BB}").perigoso()));
+    }
+    I::sub("Memória", "\u{E964}", v)
+}
+
+fn acao_memoria(hwnd: HWND, id: usize, parados: &[memoria::Parado]) {
+    match id {
+        80 => memoria::limpar(hwnd),
+        81 => { com_app(|a| a.mudar(|c| c.memoria_auto = !c.memoria_auto)); }
+        _ => if let Some(p) = id.checked_sub(130).and_then(|i| parados.get(i)) {
+            memoria::fechar(hwnd, p.clone());
+        }
     }
 }
 
@@ -366,7 +409,8 @@ pub(crate) fn abrir_monitor(hwnd: HWND) {
 pub(crate) fn menu_monitor(hwnd: HWND) {
     use contexto::Item as I;
     let mut v = itens_metricas();
-    v.extend([I::separador(), I::novo(5, "Gerenciador de Tarefas", "\u{E9D9}"), I::novo(6, "Monitor de Recursos", "\u{E9D2}"),
+    let parados = memoria::parados();
+    v.extend([I::separador(), itens_memoria(&parados), I::novo(5, "Gerenciador de Tarefas", "\u{E9D9}"), I::novo(6, "Monitor de Recursos", "\u{E9D2}"),
               I::novo(7, "Configurações do monitor", "\u{E713}")]);
     // os números se atualizam enquanto o menu está aberto (a leitura fica rápida, a cada 1 s)
     monitor::RAPIDO.store(true, std::sync::atomic::Ordering::SeqCst);
@@ -379,6 +423,7 @@ pub(crate) fn menu_monitor(hwnd: HWND) {
         5 => abrir("taskmgr.exe"),
         6 => abrir("resmon.exe"),
         7 => menu_monitor_config(),
+        80 | 81 | 130..=139 => acao_memoria(hwnd, id, &parados),
         id => alternar_metrica(id),
     }
 }
@@ -613,6 +658,7 @@ pub(crate) fn clique_direito(hwnd: HWND, alvo: Option<Alvo>) {
         _ => {
             let c = com_app(|a| a.cfg.clone()).unwrap_or_default();
             let ocultos = c.ocultos.clone();
+            let parados = memoria::parados();
             let mut v = vec![
                 I::sub("Estilo", "\u{E771}", vec![I::marca(30, "Windows 10", c.estilo == "win10" && !c.mostrar_rotulos && !c.flutuante),
                        I::marca(31, "Windows 11", c.estilo == "win11"), I::marca(32, "Clássico (com nomes)", c.estilo == "win10" && c.mostrar_rotulos),
@@ -634,6 +680,7 @@ pub(crate) fn clique_direito(hwnd: HWND, alvo: Option<Alvo>) {
                 I::sub("Organizar janelas", "\u{E8A9}", vec![I::novo(50, "Cascata", "\u{E8A1}"), I::novo(51, "Lado a lado", "\u{E8A0}"),
                        I::novo(52, "Uma embaixo da outra", "\u{E8A4}"), I::novo(53, "Minimizar todas", "\u{E921}")]),
                 I::novo(1, "Gerenciador de Tarefas", "\u{E9D9}"),
+                itens_memoria(&parados),
                 I::novo(54, "Mostrar a área de trabalho", "\u{E7F4}"),
             ];
             if !ocultos.is_empty() {
@@ -683,6 +730,7 @@ pub(crate) fn clique_direito(hwnd: HWND, alvo: Option<Alvo>) {
                 52 => unsafe { TileWindows(0, MDITILE_HORIZONTAL, std::ptr::null(), 0, std::ptr::null()); },
                 53 => apertar(&[VK_LWIN, b'M' as u16]),
                 54 => apertar(&[VK_LWIN, b'D' as u16]),
+                80 | 81 | 130..=139 => acao_memoria(hwnd, r, &parados),
                 55 => pedir_ao_orion("barra"),
                 56 => pedir_ao_orion("reiniciar"),
                 k if (100..120).contains(&k) => { com_app(|a| a.mudar(|c| { if k - 100 < c.ocultos.len() { c.ocultos.remove(k - 100); } })); }

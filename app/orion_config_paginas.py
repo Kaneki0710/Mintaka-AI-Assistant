@@ -86,6 +86,7 @@ class PaginasConfig:
         "Perfil": ("pessoa", "Como o assistente chama você e de onde você é."),
         "Personalidade": ("rosto", "Escolha como o assistente deve se comunicar."),
         "Inicialização": ("energia", "Quando o assistente abre e quando ele escuta."),
+        "Memória do PC": ("velocidade", "Limpeza automática do que os apps em segundo plano não estão usando."),
         "Recursos e integrações": ("integracoes", "Atalhos para os recursos extras do assistente."),
         "Fala": ("voz", "Voz neural, velocidade e teste."),
         "Efeitos sonoros": ("som", "Sons ao aparecer e ao ser dispensado."),
@@ -262,6 +263,20 @@ class PaginasConfig:
                    lambda p: Alternador(p, iniciar_com_windows_ativo(), self._alternar_inicio, self.acento).pack())
         self.linha("pausa", "Pausar escuta", "Desativa o microfone, inclusive a palavra de ativação, até ser retomada.",
                    lambda p: Alternador(p, self.E.pausado, self._pausar, self.acento).pack())
+        import orion_barra as BARRA
+        b = BARRA.ler()
+        self.secao("Memória do PC")
+        self.linha("velocidade", "Limpar a memória sozinho", "Nunca fecha apps e não age em tela cheia. Precisa da barra de tarefas "
+                   "do Mintaka ligada. Para limpar na hora, clique com o botão direito na barra e abra Memória.",
+                   lambda p: Alternador(p, b["memoria_auto"], lambda v: self._barra(memoria_auto=v), self.acento).pack())
+        self.linha("velocidade", "Limpar quando passar de", "Quanto da memória precisa estar em uso para a limpeza começar.",
+                   lambda p: Deslizador(p, 50, 95, max(50, min(95, int(b["memoria_limite"]))), 5, lambda v: f"{int(v)}%",
+                                        lambda v: self._barra(memoria_limite=int(v)), self.acento).pack())
+        self.linha("relogio", "Esperar entre as limpezas", "Tempo mínimo até limpar de novo, se a memória continuar cheia.",
+                   lambda p: Seletor(p, [("5 min", 5), ("10 min", 10), ("30 min", 30), ("1 hora", 60)], b["memoria_intervalo"],
+                                     lambda v: self._barra(memoria_intervalo=int(v)), self.acento).pack())
+        self.linha("sino", "Avisar quando limpar", "Mostra um aviso com quanto de memória foi liberado.",
+                   lambda p: Alternador(p, b["memoria_avisar"], lambda v: self._barra(memoria_avisar=v), self.acento).pack())
         self.secao("Recursos e integrações", largo=True)
         atalhos = [("Alertas e clima", ("integracoes", "Alertas automáticos"), "nuvem"),
                    ("Notificações do Windows", ("integracoes", "Ler notificações em voz alta"), "sino"),
@@ -871,6 +886,8 @@ class PaginasConfig:
                    "Windows param de aparecer. Muda a opção de faixas de cada app no Windows; volta ao normal ao desativar "
                    "ou quando a barra fecha. Precisa do sino ativado.",
                    lambda p: Alternador(p, b["notif_avisos"], lambda v: self._barra(notif_avisos=v), self.acento).pack())
+        self.linha("som", "Som dos avisos", "Toca o som de notificação do Windows quando sai um aviso no estilo do Mintaka.",
+                   lambda p: Alternador(p, b["notif_som"], lambda v: self._barra(notif_som=v), self.acento).pack())
         self.secao("Comportamento")
         self.linha("tamanho", "Ocultar em tela cheia", "Oculta a barra durante vídeos, jogos e apresentações em tela cheia.",
                    lambda p: Alternador(p, b["ocultar_tela_cheia"], lambda v: self._barra(ocultar_tela_cheia=v),

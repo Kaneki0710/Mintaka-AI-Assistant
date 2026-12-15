@@ -40,6 +40,7 @@ struct Cartao {
     y: i32,
     alt: i32,
     nasceu: Instant,
+    chegou: Instant, // o brilho de chegada conta daqui (passar o mouse só renova o `nasceu`)
 }
 
 struct Titulo {
@@ -85,8 +86,17 @@ thread_local! {
 
 const SOMBRA: i32 = 16;
 const T_VENCE: usize = 1;
-const DURA: f32 = 6.0; // segundos que um aviso fica na tela
+const DURA: f32 = 9.0; // segundos que um aviso fica na tela
 const MAX_AVISOS: usize = 3;
+const ENTRADA: f32 = 0.38; // segundos até o aviso assentar no lugar
+const BRILHO: f32 = 2.4; // segundos que o aviso novo pulsa na cor de destaque
+// medidas do aviso: margem, ícone, vão até o texto e altura das linhas (app, título, texto)
+const AV_M: f32 = 16.0;
+const AV_ICONE: f32 = 44.0;
+const AV_VAO: f32 = 14.0;
+const AV_APP: f32 = 20.0;
+const AV_TITULO: f32 = 26.0;
+const AV_LINHA: f32 = 21.0;
 
 fn com<R>(aviso: bool, f: impl FnOnce(&mut Jan) -> R) -> Option<R> {
     JANS.with(|p| p.try_borrow_mut().ok().and_then(|mut g| g[aviso as usize].as_mut().map(f)))
@@ -98,6 +108,17 @@ fn janela(aviso: bool) -> HWND {
 
 pub fn aberto() -> bool {
     janela(false) != 0
+}
+
+/// Passa um pouquinho do lugar e volta (entrada do aviso).
+fn mola(k: f32) -> f32 {
+    let t = k.clamp(0.0, 1.0) - 1.0;
+    1.0 + 2.4 * t * t * t + 1.4 * t * t
+}
+
+/// Força do brilho de um aviso que chegou há `s` segundos: dois pulsos que vão sumindo.
+fn pulso(s: f32) -> f32 {
+    if s >= BRILHO { 0.0 } else { (s / BRILHO * std::f32::consts::TAU).sin().abs() * (1.0 - s / BRILHO * 0.5) }
 }
 
 fn suave(k: f32) -> f32 {
@@ -195,7 +216,7 @@ pub fn avisar(a: Ancora, novas: Vec<Nota>) {
     }
     com(true, |j| {
         for n in novas {
-            j.cartoes.push(Cartao { nota: n, linhas: vec![], y: 0, alt: 0, nasceu: Instant::now() });
+            j.cartoes.push(Cartao { nota: n, linhas: vec![], y: 0, alt: 0, nasceu: Instant::now(), chegou: Instant::now() });
         }
         j.cartoes.sort_by_key(|c| c.nasceu);
         let sobra = j.cartoes.len().saturating_sub(MAX_AVISOS);
@@ -209,8 +230,8 @@ pub fn avisar(a: Ancora, novas: Vec<Nota>) {
             ShowWindow(h, SW_SHOWNOACTIVATE);
             SetTimer(h, T_VENCE, 300, None);
         }
-        animar(true);
     }
+    animar(true);
 }
 
 /// Some com os avisos na hora (tela cheia, menu aberto).
@@ -241,8 +262,9 @@ fn criar(aviso: bool, a: Ancora) {
         let f = |tam: f32, peso: i32, nome: &Vec<u16>| CreateFontW(-((tam * a.esc) as i32), 0, 0, 0, peso, 0, 0, 0, 1, 0, 0, ANTIALIASED_QUALITY as u32, 0, nome.as_ptr());
         let j = Jan {
             hwnd, aviso,
-            fonte: f(12.5, 400, &ui), fonte_neg: f(12.5, 600, &ui), fonte_peq: f(11.0, 400, &ui), fonte_titulo: f(14.0, 600, &ui),
-            icones: f(15.0, 400, &face), icones_peq: f(10.0, 400, &face),
+            fonte: f(if aviso { 15.0 } else { 12.5 }, 400, &ui), fonte_neg: f(if aviso { 16.5 } else { 12.5 }, 600, &ui),
+            fonte_peq: f(if aviso { 12.5 } else { 11.0 }, 400, &ui), fonte_titulo: f(14.0, 600, &ui),
+            icones: f(if aviso { 24.0 } else { 15.0 }, 400, &face), icones_peq: f(10.0, 400, &face),
             a, cartoes: vec![], titulos: vec![], acesso: Acesso::Ok, conteudo: 0, rol: 0.0, rol_alvo: 0.0, pos: (0, 0), tam: (0, 0),
             hover: None, dentro: false, areas: vec![], base: vec![], tela: None, vidro: Default::default(), abriu: Instant::now(),
             saindo: None, animando: false,
@@ -261,11 +283,14 @@ impl Jan {
     }
 
     fn janela_animada(&self) -> ((i32, i32), u8) {
-        let k = match self.saindo {
-            Some(t) => 1.0 - (t.elapsed().as_secs_f32() / 0.14).min(1.0),
-            None => suave(self.abriu.elapsed().as_secs_f32() / 0.18),
+        let s = self.abriu.elapsed().as_secs_f32();
+        // (opacidade, quanto já chegou no lugar)
+        let (k, lugar) = match self.saindo {
+            Some(t) => { let k = 1.0 - (t.elapsed().as_secs_f32() / 0.14).min(1.0); (k, k) }
+            None if self.aviso => (suave(s / 0.16), mola(s / ENTRADA)),
+            None => (suave(s / 0.18), suave(s / 0.18)),
         };
-        let d = ((1.0 - k) * self.px(14.0) as f32) as i32;
+        let d = ((1.0 - lugar) * self.px(if self.aviso { 46.0 } else { 14.0 }) as f32) as i32;
         (match self.a.lado { 1 => (-d, 0), 2 => (d, 0), 3 => (0, -d), _ => (0, d) }, (k * 255.0) as u8)
     }
 
@@ -277,7 +302,7 @@ impl Jan {
         for (_, g) in notif::agrupar(&notas) {
             self.titulos.push(Titulo { nome: g[0].app.clone(), icone: g[0].icone, ids: g.iter().map(|n| n.id).collect(), y: 0 });
             for n in g {
-                self.cartoes.push(Cartao { nota: n, linhas: vec![], y: 0, alt: 0, nasceu: Instant::now() });
+                self.cartoes.push(Cartao { nota: n, linhas: vec![], y: 0, alt: 0, nasceu: Instant::now(), chegou: Instant::now() });
             }
         }
         self.arrumar();
@@ -286,11 +311,12 @@ impl Jan {
 
     /// Calcula as linhas, as alturas, o tamanho e o lugar da janela.
     fn arrumar(&mut self) {
-        let larg = self.px(if self.aviso { 344.0 } else { 380.0 });
+        let larg = self.px(if self.aviso { 440.0 } else { 380.0 });
         let m = self.px(12.0);
         let gap = self.px(if self.aviso { 8.0 } else { 6.0 });
-        let dentro = larg - 2 * m - if self.aviso { 0 } else { 2 * m };
+        let dentro = if self.aviso { larg - self.px(AV_M + AV_ICONE + AV_VAO + AV_M) } else { larg - 4 * m };
         let (lt, lp, lg) = (self.px(19.0), self.px(17.0), self.px(30.0));
+        let (av_m, av_app, av_tit, av_lin) = (self.px(AV_M), self.px(AV_APP), self.px(AV_TITULO), self.px(AV_LINHA));
         let (fonte, aviso) = (self.fonte, self.aviso);
         let mut y = 0;
         let mut grupo = 0;
@@ -305,7 +331,8 @@ impl Jan {
                 grupo += 1;
             }
             c.linhas = quebrar(&c.nota.texto, dentro, if aviso { 3 } else { 4 }, &|s| tela::medir(s, fonte).0);
-            c.alt = 2 * m - m / 2 + lt + lp * c.linhas.len() as i32 + if aviso { lt } else { 0 };
+            let n = c.linhas.len() as i32;
+            c.alt = if aviso { 2 * av_m + av_app + av_tit + av_lin * n } else { 2 * m - m / 2 + lt + lp * n };
             c.y = y;
             y += c.alt + gap;
         }
@@ -408,18 +435,14 @@ impl Jan {
                 continue;
             }
             let em_cima = matches!(self.hover, Some(Item::Nota(i)) | Some(Item::Fechar(i)) if i == c.nota.id);
-            let r = if self.aviso { RECT { left: b.left, top: y, right: b.right, bottom: y + c.alt } }
-                    else { RECT { left: b.left + m, top: y, right: b.right - m, bottom: y + c.alt } };
             if self.aviso {
-                self.fundo_janela(&mut t, r, if em_cima { misturar(fundo, 0xffffff, 0.05) } else { fundo });
-                // filete na cor de destaque do tema
-                let (x, f) = ((r.left + self.px(4.0)) as f32, self.px(12.0) as f32);
-                t.caixa(x, r.top as f32 + f, x + self.px(3.0) as f32, r.bottom as f32 - f, self.px(1.5) as f32, self.a.destaque, 1.0);
-            } else {
-                let raio = self.px(8.0) as f32;
-                t.caixa(r.left as f32, r.top as f32, r.right as f32, r.bottom as f32, raio, misturar(fundo, 0xffffff, if em_cima { 0.10 } else { 0.055 }), 1.0);
-                t.contorno(r.left as f32, r.top as f32, r.right as f32, r.bottom as f32, raio, 0xffffff, 0.05);
+                self.cartao_aviso(&mut t, c, RECT { left: b.left, top: y, right: b.right, bottom: y + c.alt }, fundo, em_cima, agora);
+                continue;
             }
+            let r = RECT { left: b.left + m, top: y, right: b.right - m, bottom: y + c.alt };
+            let raio = self.px(8.0) as f32;
+            t.caixa(r.left as f32, r.top as f32, r.right as f32, r.bottom as f32, raio, misturar(fundo, 0xffffff, if em_cima { 0.10 } else { 0.055 }), 1.0);
+            t.contorno(r.left as f32, r.top as f32, r.right as f32, r.bottom as f32, raio, 0xffffff, 0.05);
             self.areas.push((Item::Nota(c.nota.id), r));
             let (x0, x1) = (r.left + m, r.right - m);
             let (lt, lp) = (self.px(19.0), self.px(17.0));
@@ -431,17 +454,7 @@ impl Jan {
             t.texto(&hora, self.fonte_peq, RECT { left: x0, top: ly, right: x_hora, bottom: ly + lt }, 2, apagado, 1.0);
             self.botao_x(&mut t, Item::Fechar(c.nota.id), xis, ly + lt / 2, fundo);
             let dir = x_hora - lh - self.px(8.0);
-            if self.aviso {
-                let s = self.px(16.0);
-                let mut x = x0;
-                if let Some(img) = tela::icone(c.nota.icone, s) {
-                    t.imagem(&img, s, s, x, ly + (lt - s) / 2, 1.0);
-                    x += s + self.px(8.0);
-                }
-                t.texto(&c.nota.app, self.fonte_peq, RECT { left: x, top: ly, right: dir, bottom: ly + lt }, 0, apagado, 1.0);
-                ly += lt;
-            }
-            t.texto(&c.nota.titulo, self.fonte_neg, RECT { left: x0, top: ly, right: if self.aviso { x1 } else { dir }, bottom: ly + lt }, 0, txt, 1.0);
+            t.texto(&c.nota.titulo, self.fonte_neg, RECT { left: x0, top: ly, right: dir, bottom: ly + lt }, 0, txt, 1.0);
             ly += lt;
             for l in &c.linhas {
                 t.texto(l, self.fonte, RECT { left: x0, top: ly, right: x1, bottom: ly + lp }, 0, misturar(txt, fundo, 0.22), 1.0);
@@ -458,6 +471,52 @@ impl Jan {
         }
         t.mostrar(self.hwnd, self.pos.0 + d.0, self.pos.1 + d.1, alfa);
         self.tela = Some(t);
+    }
+
+    /// Um aviso novo: ícone grande, texto maior e brilho na cor de destaque enquanto acabou de chegar.
+    fn cartao_aviso(&mut self, t: &mut Tela, c: &Cartao, r: RECT, fundo: u32, em_cima: bool, agora: i64) {
+        let (destaque, txt) = (self.a.destaque, self.a.texto);
+        let p = pulso(c.chegou.elapsed().as_secs_f32());
+        let fundo = misturar(misturar(fundo, destaque, 0.08 + 0.10 * p), 0xffffff, if em_cima { 0.05 } else { 0.0 });
+        self.fundo_janela(t, r, fundo);
+        let (x0, y0, x1, y1) = (r.left as f32, r.top as f32, r.right as f32, r.bottom as f32);
+        let raio = self.px(10.0) as f32;
+        if p > 0.0 {
+            for s in 1..=(SOMBRA / 2) {
+                let s = s as f32;
+                t.contorno(x0 - s, y0 - s, x1 + s, y1 + s, raio + s, destaque, p * 0.55 * (1.0 - s / (SOMBRA / 2 + 1) as f32));
+            }
+        }
+        t.contorno(x0, y0, x1, y1, raio, destaque, 0.55 + 0.45 * p);
+        // filete na cor de destaque do tema
+        let (x, f) = (x0 + self.px(5.0) as f32, self.px(AV_M) as f32);
+        t.caixa(x, y0 + f, x + self.px(4.0) as f32, y1 - f, self.px(2.0) as f32, destaque, 1.0);
+        self.areas.push((Item::Nota(c.nota.id), r));
+        let s = self.px(AV_ICONE);
+        let (ix, iy) = (r.left + self.px(AV_M), (r.top + r.bottom - s) / 2);
+        let dentro = self.px(34.0);
+        t.caixa(ix as f32, iy as f32, (ix + s) as f32, (iy + s) as f32, self.px(10.0) as f32, misturar(fundo, txt, 0.09), 1.0);
+        match tela::icone(c.nota.icone, dentro) {
+            Some(img) => t.imagem(&img, dentro, dentro, ix + (s - dentro) / 2, iy + (s - dentro) / 2, 1.0),
+            None => { t.texto("\u{EA8F}", self.icones, RECT { left: ix, top: iy, right: ix + s, bottom: iy + s }, 1, destaque, 1.0); }
+        }
+        let (tx, dir) = (ix + s + self.px(AV_VAO), r.right - self.px(AV_M));
+        let apagado = misturar(txt, fundo, 0.32);
+        let mut y = r.top + self.px(AV_M);
+        let alt = self.px(AV_APP);
+        let hora = notif::ha_quanto(c.nota.quando, agora);
+        let lh = tela::medir(&hora, self.fonte_peq).0;
+        let fim_hora = dir - self.px(26.0);
+        t.texto(&hora, self.fonte_peq, RECT { left: tx, top: y, right: fim_hora, bottom: y + alt }, 2, apagado, 1.0);
+        self.botao_x(t, Item::Fechar(c.nota.id), dir + self.px(4.0), y + alt / 2, fundo);
+        t.texto(&c.nota.app, self.fonte_peq, RECT { left: tx, top: y, right: fim_hora - lh - self.px(8.0), bottom: y + alt }, 0, apagado, 1.0);
+        y += alt;
+        t.texto(&c.nota.titulo, self.fonte_neg, RECT { left: tx, top: y, right: dir, bottom: y + self.px(AV_TITULO) }, 0, txt, 1.0);
+        y += self.px(AV_TITULO);
+        for l in &c.linhas {
+            t.texto(l, self.fonte, RECT { left: tx, top: y, right: dir, bottom: y + self.px(AV_LINHA) }, 0, misturar(txt, fundo, 0.12), 1.0);
+            y += self.px(AV_LINHA);
+        }
     }
 
     /// Menu: tampa o que rolou para fora da lista e desenha o cabeçalho por cima.
@@ -554,6 +613,11 @@ fn quadro(p: &mut Jan) -> (bool, bool) {
         Tela::mover(p.hwnd, p.pos.0 + d.0, p.pos.1 + d.1, a);
         let fim = s.elapsed().as_secs_f32() > 0.14;
         return (!fim, fim);
+    }
+    if p.aviso {
+        // redesenha enquanto entra ou brilha; depois a janela fica parada, sem gastar nada
+        p.desenhar();
+        return (p.abriu.elapsed().as_secs_f32() < ENTRADA || p.cartoes.iter().any(|c| c.chegou.elapsed().as_secs_f32() < BRILHO), false);
     }
     let entrando = p.abriu.elapsed().as_secs_f32() < 0.2;
     let falta = p.rol_alvo - p.rol;
@@ -750,6 +814,14 @@ mod testes {
         assert_eq!(quebrar("um\ndois", 20, 5, &m), ["um", "dois"]);
         assert_eq!(quebrar("aaa bbb ccc ddd", 3, 2, &m), ["aaa", "bb…"]);
         assert!(quebrar("", 10, 3, &m).is_empty());
+    }
+
+    #[test]
+    fn entrada_e_brilho_terminam_parados() {
+        assert!(mola(0.0).abs() < 1e-5 && (mola(1.0) - 1.0).abs() < 1e-5);
+        assert!((0..100).any(|i| mola(i as f32 / 100.0) > 1.01)); // passa um pouco e volta
+        assert_eq!(pulso(BRILHO), 0.0);
+        assert!((0..100).all(|i| (0.0..=1.0).contains(&pulso(i as f32 * BRILHO / 100.0))));
     }
 
     #[test]

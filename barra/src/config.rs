@@ -72,6 +72,11 @@ pub struct Config {
     pub mostrar_notificacoes: bool, // sino com contador e menu das notificações
     pub musica: bool,              // plugin Música: o que está tocando, com voltar, tocar/pausar e passar
     pub notif_avisos: bool,        // avisos no tema do Orion no lugar dos do Windows (cala os dele enquanto a barra vive)
+    pub notif_som: bool,           // som do Windows quando sai um aviso do Mintaka
+    pub memoria_auto: bool,        // limpa a memória sozinho quando passa do limite
+    pub memoria_limite: i32,       // em %
+    pub memoria_intervalo: i32,    // minutos, no mínimo, entre uma limpeza automática e outra
+    pub memoria_avisar: bool,      // mostra um aviso quando a automática libera memória
     pub mac_ampliar: bool,        // estilo Dock: os ícones do dock crescem embaixo do mouse
     pub mac_ampliacao: f32,        // quanto crescem (1.2 a 2.2)
     pub dock_ocultar: bool,
@@ -157,6 +162,11 @@ impl Default for Config {
             busca_aprender: true,
             mostrar_notificacoes: true,
             notif_avisos: false,
+            notif_som: true,
+            memoria_auto: false,
+            memoria_limite: 80,
+            memoria_intervalo: 10,
+            memoria_avisar: false,
             musica: false,
             mac_ampliar: true,
             mac_ampliacao: 1.6,
@@ -283,6 +293,7 @@ impl App {
         self.ligar_notificacoes();
         musica::ligar(self.hwnd, self.tem_musica());
         monitor::ligar(self.monitor_ligado());
+        memoria::automatica(self.hwnd, &self.cfg);
         if !self.dock_mostrar && !self.cfg.dock_ocultar {
             self.dock_mostrar = true;
         }

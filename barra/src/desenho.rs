@@ -256,9 +256,14 @@ impl App {
         self.tela = Some(t);
     }
 
+    /// A barra está fora da tela (tela cheia, ou dock recolhido)? Aí não adianta pintar a bolinha.
+    pub(crate) fn orb_escondida(&self) -> bool {
+        self.escondida_tela_cheia || (self.dock() && self.cfg.dock_ocultar && self.descida > 0.99)
+    }
+
     /// Só a bolinha mudou: devolve o fundo dela e pinta de novo (bem mais leve que redesenhar tudo).
     pub(crate) fn renderizar_orb(&mut self) {
-        if self.escondida_tela_cheia {
+        if self.orb_escondida() {
             return;
         }
         let (Some(mut t), Some((r, copia, cy_orb, tam_orb))) = (self.tela.take(), self.orb_fundo.take()) else {
