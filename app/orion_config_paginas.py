@@ -117,7 +117,7 @@ class PaginasConfig:
         "Pastas da pesquisa": ("pasta", "Onde o Iniciar procura apps e arquivos."),
         "Relógio": ("relogio", "Formato da hora e da data."),
         "Notificações da barra": ("sino", "O sino da barra e os avisos novos."),
-        "Comportamento": ("mao", "Tela cheia, cliques e roda do mouse."),
+        "Comportamento": ("mao", "Alt + Tab, Win + Tab, tela cheia, cliques e roda do mouse."),
         "Provedores de IA": ("chaves", "Chaves grátis dos serviços que entendem e respondem."),
         "Plugins de fora da loja": ("plugins", "Instalar um plugin a partir de um arquivo."),
         "Versão e atualizações": ("windows", "O Mintaka procura versões novas sozinho e avisa quando sai uma."),
@@ -154,7 +154,7 @@ class PaginasConfig:
             ("notificacoes", "Notificações", "Sino com contador e avisos no estilo do Mintaka.", "sino",
              ["Notificações da barra"]),
             ("monitores", "Vários monitores", "Em quais telas a barra e o dock aparecem.", "monitor", ["Monitores"]),
-            ("comportamento", "Comportamento e animações", "Tela cheia, cliques, roda do mouse, animações e orb.",
+            ("comportamento", "Comportamento e animações", "Alt + Tab, Win + Tab, tela cheia, cliques, animações e orb.",
              "\ue962", ["Comportamento", "Animações e orb"]),
         ],
     }
@@ -900,6 +900,14 @@ class PaginasConfig:
         self.linha("tamanho", "Alternar janelas com a roda do mouse", "Gire a roda sobre os apps para ir à janela seguinte ou anterior.",
                    lambda p: Alternador(p, b["rodinha_troca_janela"], lambda v: self._barra(rodinha_troca_janela=v),
                                         self.acento).pack())
+        self.linha("tamanho", "Agrupar janelas do mesmo app", "Um botão por app. Com várias janelas, o clique mostra as "
+                   "miniaturas. Não vale com o nome das janelas à mostra.",
+                   lambda p: Alternador(p, b["agrupar"], lambda v: self._barra(agrupar=v), self.acento).pack())
+        self.linha("tamanho", "Alt + Tab do Mintaka", "Troca de janela com miniaturas, no tema da barra.",
+                   lambda p: Alternador(p, b["alt_tab"], lambda v: self._barra(alt_tab=v), self.acento).pack())
+        self.linha("tamanho", "Win + Tab do Mintaka", "Mostra todas as janelas; digite para achar uma. Desative para usar as "
+                   "áreas de trabalho virtuais do Windows.",
+                   lambda p: Alternador(p, b["win_tab"], lambda v: self._barra(win_tab=v), self.acento).pack())
         self.linha("robo", "Reiniciar o Mintaka", "Encerra e abre o assistente novamente. Por voz: \"Ei, Mintaka, reinicia o Mintaka\".",
                    lambda p: Botao(p, "Reiniciar", self._reiniciar_orion, acento=self.acento).pack())
 

@@ -96,14 +96,57 @@ pub(crate) fn listar_janelas(propria: HWND) -> Vec<Janela> {
     let mut v: Vec<Janela> = todas
         .into_iter()
         .filter(|&h| aparece_na_barra(h, propria))
-        .map(|h| Janela { hwnd: h, titulo: texto_janela(h), exe: exe_da_janela(h).to_lowercase() })
+        .map(|h| {
+            let exe = exe_da_janela(h).to_lowercase();
+            Janela { hwnd: h, titulo: texto_janela(h), // programa de administrador não diz o caminho: cada janela fica no seu botão
+                     app: id_do_app(h).unwrap_or_else(|| if exe.is_empty() { h.to_string() } else { sem_versao(&exe) }), exe }
+        })
         .collect();
+    if let Ok(so) = std::env::var("ORION_ALTERNAR_TESTE") {
+        v.retain(|j| j.titulo.starts_with(&so)); // testes: só as janelas de mentira, nada da pessoa
+    }
     v.reverse(); // só a ordem de chegada dos apps novos; depois cada um fica no seu lugar
     v
 }
 
+/// Identidade que o Windows usa para agrupar janelas (AppUserModelID), quando o app tem uma.
+pub(crate) fn id_do_app(hwnd: HWND) -> Option<String> {
+    use windows::Win32::UI::Shell::PropertiesSystem::{IPropertyStore, SHGetPropertyStoreForWindow, PROPERTYKEY};
+    const ID: PROPERTYKEY = PROPERTYKEY { fmtid: windows::core::GUID::from_u128(0x9F4C2855_9F79_4B39_A8D0_E1D42DE1D5F3), pid: 5 };
+    unsafe {
+        let loja: IPropertyStore = SHGetPropertyStoreForWindow(windows::Win32::Foundation::HWND(hwnd as _)).ok()?;
+        let s = loja.GetValue(&ID).ok()?.to_string();
+        (!s.is_empty()).then_some(s)
+    }
+}
+
+/// Discord, Slack e outros ficam em "app-1.0.9275" e mudam de pasta a cada atualização: para comparar, a versão não conta.
+pub(crate) fn sem_versao(exe: &str) -> String {
+    exe.split('\\').map(|p| if pasta_de_versao(p) { "app-*" } else { p }).collect::<Vec<_>>().join("\\")
+}
+
+fn pasta_de_versao(p: &str) -> bool {
+    p.len() > 4 && p[..4.min(p.len())].eq_ignore_ascii_case("app-") && p.as_bytes()[4].is_ascii_digit()
+}
+
+/// O programa fixado foi atualizado e a pasta dele mudou: acha a versão mais nova que existe.
+pub(crate) fn versao_atual(caminho: &str) -> Option<String> {
+    let partes: Vec<&str> = caminho.split('\\').collect();
+    let i = partes.iter().position(|p| pasta_de_versao(p))?;
+    let (base, resto) = (partes[..i].join("\\"), partes[i + 1..].join("\\"));
+    let numero = |n: &str| n[4..].split('.').map(|x| x.parse::<u64>().unwrap_or(0)).collect::<Vec<_>>();
+    std::fs::read_dir(format!("{base}\\")).ok()?.flatten()
+        .filter_map(|d| d.file_name().into_string().ok())
+        .filter(|n| pasta_de_versao(n) && std::path::Path::new(&format!("{base}\\{n}\\{resto}")).exists())
+        .max_by_key(|n| numero(n))
+        .map(|n| format!("{base}\\{n}\\{resto}"))
+}
+
 pub(crate) fn icone_da_janela(hwnd: HWND) -> HICON {
     unsafe {
+        if IsHungAppWindow(hwnd) != 0 {
+            return 0; // travado: não espera por ele (a barra tenta de novo depois)
+        }
         let mut r: usize = 0;
         for tipo in [ICON_BIG as usize, ICON_SMALL2 as usize, ICON_SMALL as usize] {
             if SendMessageTimeoutW(hwnd, WM_GETICON, tipo, 0, SMTO_ABORTIFHUNG, 50, &mut r) != 0 && r != 0 {
@@ -211,21 +254,30 @@ pub(crate) fn nome_do_exe(caminho: &str) -> String {
 
 
 impl App {
-    pub(crate) fn icone(&mut self, hwnd: HWND, exe: &str) -> HICON {
-        if let Some(&i) = self.icones.get(&hwnd) {
-            return i;
-        }
-        let mut ic = icone_da_janela(hwnd);
-        // ícone da janela pequeno (16/32 px) e o do programa é o mesmo app: o do programa é maior e fica mais liso
-        let pequeno = ic == 0 || tamanho_icone(ic) < self.px(self.cfg.tamanho_icone.clamp(16, 40));
-        if pequeno && !exe.is_empty() && !exe.ends_with("applicationframehost.exe") {
-            let e = self.icone_exe(exe);
-            if e != 0 {
-                ic = e;
+    /// Ícone da janela. A barra guarda uma cópia só dela: o do app pode ser apagado e o Windows reaproveita o número para outra imagem.
+    pub(crate) fn icone(&mut self, hwnd: HWND, exe: &str, app: &str) -> HICON {
+        let antes = self.icones.get(&hwnd);
+        if let Some(g) = antes {
+            if g.h != 0 || g.vezes > 12 || g.quando.elapsed().as_millis() < 900 {
+                return g.h;
             }
         }
-        self.icones.insert(hwnd, ic);
-        ic
+        let vezes = antes.map(|g| g.vezes + 1).unwrap_or(0);
+        let origem = icone_da_janela(hwnd);
+        let loja = exe.ends_with("applicationframehost.exe");
+        let mut h = 0;
+        // ícone da janela pequeno (16/32 px) e o do programa é o mesmo app: o do programa é maior e fica mais liso
+        let pequeno = origem == 0 || tamanho_icone(origem) < self.px(self.cfg.tamanho_icone.clamp(16, 40));
+        if pequeno && loja {
+            h = shell::icone(&format!("shell:AppsFolder\\{app}"), 64); // app da Microsoft Store
+        } else if pequeno && !exe.is_empty() {
+            h = unsafe { CopyIcon(self.icone_exe(exe)) };
+        }
+        if h == 0 && origem != 0 {
+            h = unsafe { CopyIcon(origem) };
+        }
+        self.icones.insert(hwnd, Guardado { h, origem, vezes, quando: Instant::now() });
+        h
     }
 
     pub(crate) fn icone_exe(&mut self, caminho: &str) -> HICON {
@@ -234,8 +286,31 @@ impl App {
             return i;
         }
         let ic = icone_do_exe(caminho);
-        self.icones_exe.insert(k, ic);
+        if ic != 0 {
+            self.icones_exe.insert(k, ic); // falhou (programa sendo atualizado): tenta de novo na próxima
+        }
         ic
+    }
+
+    /// Programa fixado que mudou de pasta numa atualização: o fixado passa a apontar para a versão nova.
+    pub(crate) fn conferir_fixados(&mut self) {
+        let mut mudou = false;
+        for f in self.cfg.fixados.iter_mut() {
+            if f.contains(":\\") && !std::path::Path::new(f.as_str()).exists() {
+                if let Some(n) = versao_atual(f) {
+                    *f = n;
+                    mudou = true;
+                }
+            }
+        }
+        if mudou {
+            let mut vistos: Vec<String> = vec![];
+            self.cfg.fixados.retain(|f| {
+                let k = f.to_lowercase();
+                !vistos.contains(&k) && { vistos.push(k); true }
+            });
+            self.salvar_config();
+        }
     }
 
     pub(crate) fn atualizar_janelas(&mut self) -> bool {
@@ -249,7 +324,7 @@ impl App {
         let mut b: Vec<(isize, &str)> = self.janelas.iter().map(|j| (j.hwnd, j.titulo.as_str())).collect();
         a.sort();
         b.sort();
-        let mudou = a != b;
+        let mut mudou = a != b;
         let vivas: Vec<isize> = novas.iter().map(|j| j.hwnd).collect();
         // abriu um app novo com o dock escondido: o dock aparece deslizando e some de novo daqui a pouco
         let abriu = !self.janelas.is_empty() && novas.iter().any(|j| !self.janelas.iter().any(|v| v.hwnd == j.hwnd));
@@ -260,9 +335,44 @@ impl App {
                 unsafe { SetTimer(self.hwnd, T_OCULTAR, 2500, None) };
             }
         }
-        self.icones.retain(|k, _| vivas.contains(k));
+        if abriu || self.janelas.is_empty() {
+            self.conferir_fixados();
+        }
+        // o título mudou: o app pode ter trocado o ícone junto (navegador, apps da web)
+        let trocados: Vec<isize> = novas.iter().filter(|j| self.janelas.iter().any(|v| v.hwnd == j.hwnd && v.titulo != j.titulo))
+            .filter(|j| self.icones.get(&j.hwnd).map(|g| g.origem != icone_da_janela(j.hwnd)).unwrap_or(false)).map(|j| j.hwnd).collect();
+        self.icones.retain(|k, g| {
+            let fica = vivas.contains(k) && !trocados.contains(k);
+            if !fica && g.h != 0 {
+                tela::esquecer_icone(g.h);
+                unsafe { DestroyIcon(g.h) };
+            }
+            fica
+        });
+        mudou |= !trocados.is_empty() || self.icones.values().any(|g| g.h == 0 && g.vezes <= 12); // ainda sem ícone: tenta de novo
         self.janelas = novas;
         mudou
     }
 
+}
+
+#[cfg(test)]
+mod testes {
+    use super::*;
+
+    #[test]
+    fn app_que_muda_de_pasta() {
+        assert_eq!(sem_versao("c:\\x\\discord\\app-1.0.9275\\discord.exe"), sem_versao("c:\\x\\discord\\app-1.0.9300\\discord.exe"));
+        assert_eq!(sem_versao("c:\\x\\app-loja\\a.exe"), "c:\\x\\app-loja\\a.exe");
+        let t = std::env::temp_dir().join(format!("mintaka_teste_{}", std::process::id()));
+        for v in ["app-1.0.99", "app-1.0.100", "app-1.0.101"] {
+            std::fs::create_dir_all(t.join(v)).unwrap();
+        }
+        std::fs::write(t.join("app-1.0.99\\a.exe"), "").unwrap();
+        std::fs::write(t.join("app-1.0.100\\a.exe"), "").unwrap(); // a 101 ainda está baixando: sem o programa
+        let b = t.to_string_lossy().to_string();
+        assert_eq!(versao_atual(&format!("{b}\\app-1.0.5\\a.exe")), Some(format!("{b}\\app-1.0.100\\a.exe")));
+        assert_eq!(versao_atual("C:\\nada\\a.exe"), None);
+        std::fs::remove_dir_all(t).unwrap();
+    }
 }

@@ -150,6 +150,12 @@ fn ler_apps(mais: &[PathBuf]) -> Vec<AppItem> {
 /// Lê os apps e as pastas de novo em segundo plano (quando a barra abre e, no máximo a cada 20 s, quando o menu abre):
 /// app instalado e arquivo baixado agora aparecem sem reiniciar. O menu aberto é avisado quando termina.
 pub fn atualizar_lista(op: busca::Opcoes) {
+    // ícone que falhou da outra vez (programa sendo atualizado): tenta de novo
+    if let Ok(mut g) = ICONES_PRONTOS.lock() {
+        if let Some(m) = g.as_mut() {
+            m.retain(|_, h| *h != 0);
+        }
+    }
     static OCUPADO: AtomicBool = AtomicBool::new(false);
     static FEITO: Mutex<Option<(Instant, busca::Opcoes)>> = Mutex::new(None);
     let recente = FEITO.lock().map(|g| g.as_ref().is_some_and(|(t, o)| *o == op && t.elapsed().as_secs() < 20)).unwrap_or(true);
@@ -413,6 +419,16 @@ pub fn aberto() -> bool {
     MENU.with(|m| m.borrow().is_some())
 }
 
+/// Escreve na pesquisa do Iniciar já aberto (vem da visão de tarefas).
+pub(crate) fn pesquisar(q: &str) {
+    com(|m| {
+        m.busca = q.to_string();
+        m.cursor = q.chars().count();
+        m.mudou_busca();
+        m.desenhar();
+    });
+}
+
 pub fn fechar() {
     let h = com(|m| m.hwnd);
     if let Some(h) = h {
@@ -463,7 +479,7 @@ fn suave(k: f32) -> f32 {
 
 /// A barra/dock e a barra de cima ficam na frente do menu (sem pegar o foco): o menu nunca cobre as barras.
 /// Chamar depois de dar o foco ao menu (senão ele volta para cima delas).
-fn barras_na_frente() {
+pub(crate) fn barras_na_frente() {
     unsafe {
         if let Some(b) = crate::com_app(|a| a.hwnd) {
             SetWindowPos(b, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);

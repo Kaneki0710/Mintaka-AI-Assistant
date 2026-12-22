@@ -1,5 +1,16 @@
 # Changelog
 
+## v1.2.5 (22/12/2026)
+**Alt + Tab e Win + Tab próprios, e correções na barra.**
+- **Alt + Tab** com miniaturas das janelas, nas cores da barra.
+- **Win + Tab** mostra todas as janelas: digite para achar uma, ou aperte Enter para pesquisar no menu Iniciar. As áreas de trabalho virtuais continuam no Win + Tab do Windows (dá para voltar a ele em Barra de tarefas > Comportamento).
+- Janelas do mesmo app ficam em um botão só, e o clique mostra as miniaturas.
+- Corrigido: apps com a imagem de outro app ou sem ícone, e o Discord repetido na barra depois de se atualizar.
+- Corrigido: o plugin Música não voltava depois que o Explorer do Windows reiniciava.
+- Corrigido: os ícones centralizados iam para o canto esquerdo quando a música e o monitor ocupavam espaço demais.
+- Corrigido: o Mintaka Viewer podia travar ao fechar um PDF.
+- Corrigido: o Mintaka não abria quando o Windows ainda apontava para um Python já apagado.
+
 ## v1.2.4 (15/12/2026)
 **Visual novo nas Configurações, na primeira configuração e no instalador.**
 - Azul-noite com a constelação de Órion, títulos com fonte própria e textos mais claros de ler. Azul mostra o que está ligado; âmbar marca o botão principal.

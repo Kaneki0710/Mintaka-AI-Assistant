@@ -105,7 +105,7 @@ fn trabalho() {
             unsafe { WaitForSingleObject(EVENTO.load(Ordering::SeqCst), INFINITE) };
         } else {
             // o serviço de mídia do Windows falhou: tenta de novo daqui a pouco (ou antes, se algo acordar)
-            unsafe { WaitForSingleObject(EVENTO.load(Ordering::SeqCst), 30_000) };
+            unsafe { WaitForSingleObject(EVENTO.load(Ordering::SeqCst), 10_000) };
         }
     }
 }
@@ -136,7 +136,11 @@ fn acompanhar() -> Result<()> {
             }
         }
         definir(escolhida.and_then(|s| ler(&s, &mut capa).ok()).filter(|t| !t.titulo.is_empty()));
-        unsafe { WaitForSingleObject(EVENTO.load(Ordering::SeqCst), INFINITE) };
+        // de tempos em tempos confere se o serviço de mídia ainda responde: ele mora no Explorer, e se o Explorer cai não vem aviso nenhum
+        unsafe { WaitForSingleObject(EVENTO.load(Ordering::SeqCst), 15_000) };
+        if g.GetSessions()?.Size()? as usize != ouvidas.len() {
+            SESSOES.store(true, Ordering::SeqCst);
+        }
         std::thread::sleep(std::time::Duration::from_millis(40)); // trocar de música manda vários avisos juntos
     }
     drop(ouvidas);

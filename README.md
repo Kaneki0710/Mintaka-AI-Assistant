@@ -5,7 +5,7 @@
 **Assistente de voz para Windows, em português, no estilo Jarvis.**<br>
 Você diz **"Ei, Mintaka"**, uma galáxia aparece acima da barra de tarefas e ele faz o que você pedir no seu PC.
 
-![Versão](https://img.shields.io/badge/versão-1.2.4-8fd3ff?style=flat-square)
+![Versão](https://img.shields.io/badge/versão-1.2.5-8fd3ff?style=flat-square)
 ![Windows](https://img.shields.io/badge/Windows-10%20%7C%2011-0078d4?style=flat-square&logo=windows&logoColor=white)
 ![Python](https://img.shields.io/badge/Python-3-3776ab?style=flat-square&logo=python&logoColor=white)
 ![IA grátis](https://img.shields.io/badge/IA-grátis%20(Groq)-f55036?style=flat-square)
@@ -17,7 +17,7 @@ Você diz **"Ei, Mintaka"**, uma galáxia aparece acima da barra de tarefas e el
 </div>
 
 > [!NOTE]
-> **O Orion agora se chama Mintaka.** É o mesmo app, com nome e ícone novos. A versão 1.2.4 traz visual novo nas Configurações e no instalador. Veja o que mudou no [CHANGELOG](CHANGELOG.md).
+> **O Orion agora se chama Mintaka.** É o mesmo app, com nome e ícone novos. A versão 1.2.5 traz Alt + Tab e Win + Tab próprios e correções na barra. Veja o que mudou no [CHANGELOG](CHANGELOG.md).
 
 ---
 

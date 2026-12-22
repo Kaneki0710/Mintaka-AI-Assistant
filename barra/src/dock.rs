@@ -335,6 +335,9 @@ impl App {
                         let py = y1 - self.px(4) as f32;
                         let c = misturar(misturar(texto, fundo, 0.35), destaque, a.ativo);
                         caixa_m(&mut t, lado, ee, cx - meia, py - r, cx + meia, py + r, r, c, some);
+                        if b.grupo.len() > 1 {
+                            caixa_m(&mut t, lado, ee, cx + meia + r, py - r, cx + meia + r * 3.0, py + r, r, c, some);
+                        }
                     }
                     // nome do app acima do ícone, quando o mouse para em cima (como nos docks)
                     if a.hover > 0.05 && !b.rotulo.is_empty() && arrastado.is_none() {

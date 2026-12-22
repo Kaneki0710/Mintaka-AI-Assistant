@@ -95,6 +95,11 @@ impl Tela {
         unsafe { std::slice::from_raw_parts_mut(self.px, (self.w * self.h) as usize) }
     }
 
+    /// Copia para uma janela comum (sem transparência por pixel).
+    pub fn copiar_para(&self, dc: HDC) {
+        unsafe { BitBlt(dc, 0, 0, self.w, self.h, self.dc, 0, 0, SRCCOPY) };
+    }
+
     pub fn limpar(&mut self) {
         self.pixels().fill(0);
     }
@@ -487,8 +492,7 @@ fn icone_cru(h: isize, n: i32) -> Option<Vec<u32>> {
         let s2 = std::slice::from_raw_parts_mut(p2, tot);
         s1.fill(0xff000000);
         s2.fill(0xffffffff);
-        DrawIconEx(dc1, 0, 0, h, n, n, 0, 0, DI_NORMAL);
-        DrawIconEx(dc2, 0, 0, h, n, n, 0, 0, DI_NORMAL);
+        let ok = DrawIconEx(dc1, 0, 0, h, n, n, 0, 0, DI_NORMAL) != 0 && DrawIconEx(dc2, 0, 0, h, n, n, 0, 0, DI_NORMAL) != 0;
         for i in 0..tot {
             let (k, b) = (s1[i], s2[i]);
             let ch = |v: u32, s: u32| ((v >> s) & 0xff) as i32;
@@ -502,6 +506,9 @@ fn icone_cru(h: isize, n: i32) -> Option<Vec<u32>> {
         SelectObject(dc2, a2);
         DeleteObject(b2);
         DeleteDC(dc2);
+        if !ok {
+            return None; // ícone que não existe mais: melhor nada do que uma imagem estragada guardada
+        }
     }
     Some(saida)
 }

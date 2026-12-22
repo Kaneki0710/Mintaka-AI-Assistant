@@ -16,7 +16,7 @@ import shutil
 from pathlib import Path
 
 NOME = "Mintaka"   # nome do app que a pessoa vê (o Viewer e o instalador usam instalador/nomes.h)
-VERSAO = "1.2.4"   # muda a cada lançamento (o instalador usa o mesmo número)
+VERSAO = "1.2.5"   # muda a cada lançamento (o instalador usa o mesmo número)
 REPOSITORIO = "https://github.com/Kaneki0710/Mintaka-AI-Assistant"   # código aberto do Mintaka
 
 APP = Path(__file__).resolve().parent

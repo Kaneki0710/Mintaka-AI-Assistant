@@ -18,6 +18,7 @@
 #include <shlwapi.h>
 #include <gdiplus.h>
 
+#include "achar_python.h"
 #include "nomes.h"                       // nomes que aparecem para o usuário
 
 #ifndef VERSAO
@@ -58,6 +59,7 @@ static int g_viewer = SO_VIEWER;
 static void repintar(void);
 static int dpi = 96;
 static wchar_t pythonAchado[MAX_PATH * 2];
+static int pythonLancador;                // achou o pyw.exe (não um Python direto)
 static int atualizacao = 0;
 
 // Testes: com a variável ORION_TESTE=<pasta>, atalhos e registro vão para lugares separados (a pasta e
@@ -79,36 +81,9 @@ static int existe_arquivo(const wchar_t *p) {
 }
 
 // ---------------- Python ----------------
-static int procurar_em(const wchar_t *base, wchar_t *saida) {
-    wchar_t padrao[MAX_PATH * 2];
-    WIN32_FIND_DATAW fd;
-    int melhor = -1;
-    swprintf(padrao, MAX_PATH * 2, L"%ls\\Python3*", base);
-    HANDLE h = FindFirstFileW(padrao, &fd);
-    if (h == INVALID_HANDLE_VALUE) return 0;
-    do {
-        if (!(fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)) continue;
-        int versao = _wtoi(fd.cFileName + 7);
-        wchar_t teste[MAX_PATH * 2];
-        swprintf(teste, MAX_PATH * 2, L"%ls\\%ls\\pythonw.exe", base, fd.cFileName);
-        if (existe_arquivo(teste) && versao > melhor) { melhor = versao; wcscpy(saida, teste); }
-    } while (FindNextFileW(h, &fd));
-    FindClose(h);
-    return melhor >= 0;
-}
-
-static int achar_python(wchar_t *saida) {
-    wchar_t achado[MAX_PATH], local[MAX_PATH];
-    if (SearchPathW(NULL, L"pyw.exe", NULL, MAX_PATH, achado, NULL)) { wcscpy(saida, achado); return 1; }
-    if (SearchPathW(NULL, L"pythonw.exe", NULL, MAX_PATH, achado, NULL)) { wcscpy(saida, achado); return 1; }
-    ExpandEnvironmentStringsW(L"%LOCALAPPDATA%\\Programs\\Python", local, MAX_PATH);
-    return procurar_em(L"C:", saida) || procurar_em(local, saida) ||
-           procurar_em(L"C:\\Program Files", saida) || procurar_em(L"D:", saida);
-}
-
 static void atualizar_status_python(void) {
     wchar_t txt[MAX_PATH * 3];
-    if (achar_python(pythonAchado)) { swprintf(txt, MAX_PATH * 3, L"Python encontrado: %ls", pythonAchado); g_python_ok = 1; }
+    if (achar_python(pythonAchado, &pythonLancador)) { swprintf(txt, MAX_PATH * 3, L"Python encontrado: %ls", pythonAchado); g_python_ok = 1; }
     else { pythonAchado[0] = 0; g_python_ok = 0; wcscpy(txt, L"Python n\u00e3o encontrado \u2014 vou oferecer instalar ao clicar em Instalar."); }
     wcscpy(g_python, txt);
     if (hJan) repintar();
@@ -132,7 +107,7 @@ static int rodar_e_esperar(wchar_t *linha, DWORD flags) {
 
 static int garantir_python(void) {
     if (SO_VIEWER || g_teste[0]) return 1;                   // o Viewer não usa Python
-    if (pythonAchado[0] || achar_python(pythonAchado)) return 1;
+    if (pythonAchado[0] || achar_python(pythonAchado, &pythonLancador)) return 1;
     int r = MessageBoxW(hJan,
         L"O " NOME_CURTO L" precisa do Python (gratuito) e n\u00e3o achei ele neste PC.\n\n"
         L"Sim \u2014 instalar o Python agora, automaticamente\n"

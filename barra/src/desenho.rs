@@ -167,6 +167,15 @@ impl App {
                         let c = if !win11 && !ponto { destaque }
                                 else { misturar(misturar(texto, fundo, 0.45), destaque, a.ativo.max(if win11 { 0.0 } else { 0.6 })) };
                         t.caixa(lx, ly, lx + lw, ly + altura_ind, if win11 || ponto { altura_ind / 2.0 } else { 0.0 }, c, 1.0);
+                        if self.botoes[i].grupo.len() > 1 {
+                            // várias janelas: mais um pontinho ao lado (no Windows 10, a linha ganha um corte)
+                            let v = self.px(2) as f32;
+                            if win11 || ponto {
+                                t.caixa(lx + lw + v, ly, lx + lw + v + altura_ind, ly + altura_ind, altura_ind / 2.0, c, 1.0);
+                            } else {
+                                t.caixa(lx + lw - v * 4.0, ly, lx + lw - v * 3.0, ly + altura_ind, 0.0, fundo, 1.0);
+                            }
+                        }
                     }
                 }
                 Alvo::Tray(_) => {

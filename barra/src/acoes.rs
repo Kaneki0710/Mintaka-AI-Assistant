@@ -188,19 +188,30 @@ impl App {
         notif::ligar(self.hwnd, self.tem_sino(), trocar);
     }
 
+    /// Janelas do app agrupado neste botão e o lugar dele na tela (None = uma janela só).
+    pub(crate) fn grupo_do_botao(&self, h: HWND) -> Option<(Vec<HWND>, RECT)> {
+        let i = self.botoes.iter().position(|b| b.alvo == Alvo::Janela(h) && b.grupo.len() > 1)?;
+        Some((self.botoes[i].grupo.clone(), self.na_tela(i)?))
+    }
+
+    /// Onde o botão está na tela (no dock ele muda de tamanho e pode estar em pé).
+    fn na_tela(&self, i: usize) -> Option<RECT> {
+        if !self.dock() {
+            let (r, b) = (self.rect_tela(), self.botoes[i].rc);
+            return Some(RECT { left: r.left + b.left, top: r.top, right: r.left + b.right, bottom: r.bottom });
+        }
+        let (x0, x1, _) = *self.layout_dock().get(i)?;
+        let e = self.tam_logico().1 as f32;
+        let (a, b, c, d) = dock::mapear(self.lado_dock(), e, x0, self.extra as f32, x1, (self.extra + self.altura()) as f32);
+        let (ox, oy) = self.pos_janela;
+        Some(RECT { left: ox + a as i32, top: oy + b as i32, right: ox + c as i32, bottom: oy + d as i32 })
+    }
+
     /// Onde o sino está na tela e para que lado as janelas dele abrem.
     pub(crate) fn ancora_sino(&self) -> Option<notif_painel::Ancora> {
         let i = self.botoes.iter().position(|b| b.alvo == Alvo::Notif)?;
-        let (botao, lado) = if self.dock() {
-            let (x0, x1, _) = *self.layout_dock().get(i)?;
-            let e = self.tam_logico().1 as f32;
-            let (a, b, c, d) = dock::mapear(self.lado_dock(), e, x0, self.extra as f32, x1, (self.extra + self.altura()) as f32);
-            let (ox, oy) = self.pos_janela;
-            (RECT { left: ox + a as i32, top: oy + b as i32, right: ox + c as i32, bottom: oy + d as i32 }, self.lado_dock())
-        } else {
-            let (r, b) = (self.rect_tela(), self.botoes[i].rc);
-            (RECT { left: r.left + b.left, top: r.top, right: r.left + b.right, bottom: r.bottom }, if self.cfg.posicao == "cima" { 3 } else { 0 })
-        };
+        let botao = self.na_tela(i)?;
+        let lado = if self.dock() { self.lado_dock() } else if self.cfg.posicao == "cima" { 3 } else { 0 };
         Some(notif_painel::Ancora { botao, lado, esc: self.escala, fundo: cor(&self.cfg.cor_fundo, 0x101010), destaque: self.destaque(),
                                     texto: cor(&self.cfg.cor_texto, 0xffffff), face_icones: self.face_icones.clone() })
     }
@@ -454,7 +465,10 @@ pub(crate) fn clique(hwnd: HWND, alvo: Alvo) {
                 apertar(&teclas);
             }
         }
-        Alvo::Janela(h) => ativar(h),
+        Alvo::Janela(h) => match com_app(|a| a.grupo_do_botao(h)).flatten() {
+            Some((hs, botao)) => alternador::grupo(hs, botao),
+            None => ativar(h),
+        },
         Alvo::Fixado(i) => {
             if let Some(c) = com_app(|a| a.cfg.fixados.get(i).cloned()).flatten() {
                 abrir(&c);
@@ -633,7 +647,7 @@ pub(crate) fn clique_direito(hwnd: HWND, alvo: Option<Alvo>) {
                 I::novo(1, "Aplicativos instalados", "\u{E71D}"), I::novo(2, "Gerenciador de Tarefas", "\u{E9D9}"),
                 I::novo(3, "Gerenciador de dispositivos", "\u{E772}"), I::novo(4, "Terminal", "\u{E756}"),
                 I::novo(5, "Explorador de Arquivos", "\u{EC50}"), I::novo(6, "Executar", "\u{E7C5}"),
-                I::novo(7, "Pesquisar", "\u{E721}"), I::separador(),
+                I::novo(7, "Pesquisar", "\u{E721}"), I::novo(9, "Visão de tarefas", "\u{E7C4}"), I::separador(),
                 I::sub("Desligar ou sair", "\u{E7E8}", vec![I::novo(20, "Bloquear", "\u{E72E}"), I::novo(21, "Sair da conta", "\u{F3B1}"),
                        I::separador(), I::novo(22, "Suspender", "\u{E708}"), I::novo(23, "Reiniciar", "\u{E777}"), I::novo(24, "Desligar", "\u{E7E8}")]),
                 I::novo(8, "Área de trabalho", "\u{E7F4}"),
@@ -647,6 +661,7 @@ pub(crate) fn clique_direito(hwnd: HWND, alvo: Option<Alvo>) {
                 6 => apertar(&[VK_LWIN, b'R' as u16]),
                 7 => apertar(&[VK_LWIN, b'S' as u16]),
                 8 => apertar(&[VK_LWIN, b'D' as u16]),
+                9 => alternador::visao(),
                 20 => unsafe { windows_sys::Win32::System::Shutdown::LockWorkStation(); },
                 21 => abrir_com("shutdown.exe", "/l"),
                 22 => abrir_com("rundll32.exe", "powrprof.dll,SetSuspendState 0,1,0"),
@@ -679,6 +694,7 @@ pub(crate) fn clique_direito(hwnd: HWND, alvo: Option<Alvo>) {
                 I::separador(),
                 I::sub("Organizar janelas", "\u{E8A9}", vec![I::novo(50, "Cascata", "\u{E8A1}"), I::novo(51, "Lado a lado", "\u{E8A0}"),
                        I::novo(52, "Uma embaixo da outra", "\u{E8A4}"), I::novo(53, "Minimizar todas", "\u{E921}")]),
+                I::novo(57, "Visão de tarefas", "\u{E7C4}"),
                 I::novo(1, "Gerenciador de Tarefas", "\u{E9D9}"),
                 itens_memoria(&parados),
                 I::novo(54, "Mostrar a área de trabalho", "\u{E7F4}"),
@@ -733,6 +749,7 @@ pub(crate) fn clique_direito(hwnd: HWND, alvo: Option<Alvo>) {
                 80 | 81 | 130..=139 => acao_memoria(hwnd, r, &parados),
                 55 => pedir_ao_orion("barra"),
                 56 => pedir_ao_orion("reiniciar"),
+                57 => alternador::visao(),
                 k if (100..120).contains(&k) => { com_app(|a| a.mudar(|c| { if k - 100 < c.ocultos.len() { c.ocultos.remove(k - 100); } })); }
                 _ => {}
             }

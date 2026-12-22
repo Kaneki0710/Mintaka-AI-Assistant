@@ -6,6 +6,7 @@
 //! enquanto ele está ativo (o resto do tempo a barra fica parada, sem gastar CPU).
 #![windows_subsystem = "windows"]
 
+mod alternador;
 mod bandeja;
 mod busca;
 mod calendario;
@@ -169,12 +170,22 @@ struct Botao {
     rotulo: String,
     ativo: bool,     // janela em primeiro plano
     aberto: bool,    // programa aberto (fixado que está rodando)
+    grupo: Vec<isize>, // todas as janelas do app, quando o botão é de um app
 }
 
 struct Janela {
     hwnd: HWND,
     titulo: String,
     exe: String,
+    app: String, // o que agrupa: identidade do app no Windows ou o caminho do programa sem a versão
+}
+
+/// Cópia do ícone de uma janela (`origem` = o do app, para saber se ele trocou).
+struct Guardado {
+    h: HICON,
+    origem: HICON,
+    vezes: u32, // tentativas sem achar ícone nenhum
+    quando: Instant,
 }
 
 struct App {
@@ -187,7 +198,7 @@ struct App {
     botoes: Vec<Botao>,
     hover: Option<Alvo>,
     rastreando_mouse: bool,
-    icones: HashMap<isize, HICON>,
+    icones: HashMap<isize, Guardado>,
     icones_exe: HashMap<String, HICON>,
     orion_modo: u32,
     orion_nivel: f32,
@@ -400,7 +411,7 @@ impl App {
         };
         let larg_rot = self.px(self.cfg.largura_botao.clamp(90, 320));
         let fg = unsafe { GetForegroundWindow() };
-        let novo = |chave: String, alvo, icone, rotulo: String, ativo, aberto| Botao { chave, alvo, rc: RECT { left: 0, top: 0, right: 0, bottom: h }, icone, rotulo, ativo, aberto };
+        let novo = |chave: String, alvo, icone, rotulo: String, ativo, aberto| Botao { chave, alvo, rc: RECT { left: 0, top: 0, right: 0, bottom: h }, icone, rotulo, ativo, aberto, grupo: vec![] };
         let mut fixos: Vec<Botao> = vec![];
         if self.cfg.botao_iniciar {
             fixos.push(novo("iniciar".into(), Alvo::Iniciar, 0, String::new(), menu::aberto() && !topo(), false));
@@ -413,24 +424,48 @@ impl App {
         let mut usados: Vec<isize> = vec![];
         // a barra de cima não mostra apps (eles ficam no dock)
         let fixados = if topo() { vec![] } else { self.cfg.fixados.clone() };
+        // com os nomes ao lado cada janela tem o seu botão; sem eles, um botão por app (como no Windows)
+        let agrupar = self.cfg.agrupar && !self.cfg.mostrar_rotulos;
+        let livres: Vec<(HWND, String, String, String)> = if topo() { vec![] } else {
+            self.janelas.iter().map(|j| (j.hwnd, j.titulo.clone(), j.exe.clone(), j.app.clone())).collect()
+        };
+        let do_grupo = |k: usize, usados: &Vec<isize>| -> Vec<usize> {
+            if !agrupar {
+                return vec![k];
+            }
+            (0..livres.len()).filter(|&i| livres[i].3 == livres[k].3 && !usados.contains(&livres[i].0)).collect()
+        };
+        let mut do_app = |s: &mut App, chave: String, g: Vec<usize>, usados: &mut Vec<isize>| {
+            // o botão representa a janela em foco, ou a primeira
+            let k = g.iter().copied().find(|&i| livres[i].0 == fg).unwrap_or(g[0]);
+            let (jh, titulo, exe, app) = &livres[k];
+            let ic = s.icone(*jh, exe, app);
+            let mut b = novo(chave, Alvo::Janela(*jh), ic, titulo.clone(), *jh == fg, true);
+            b.grupo = g.iter().map(|&i| livres[i].0).collect();
+            usados.extend(&b.grupo);
+            apps.push(b);
+        };
+        let mut fechados: Vec<(String, usize)> = vec![];
         for (i, caminho) in fixados.iter().enumerate() {
             let alvo_exe = caminho.to_lowercase();
-            let chave = format!("f:{alvo_exe}");
-            let achada = self.janelas.iter().find(|j| !j.exe.is_empty() && j.exe == alvo_exe).map(|j| (j.hwnd, j.exe.clone(), j.titulo.clone()));
-            if let Some((jh, jexe, jtit)) = achada {
-                let ic = self.icone(jh, &jexe);
-                usados.push(jh);
-                apps.push(novo(chave, Alvo::Janela(jh), ic, jtit, jh == fg, true));
-            } else {
-                let ic = self.icone_exe(caminho);
-                apps.push(novo(chave, Alvo::Fixado(i), ic, nome_do_exe(caminho), false, false));
+            let (chave, base) = (format!("f:{alvo_exe}"), sem_versao(&alvo_exe));
+            match (0..livres.len()).find(|&k| !livres[k].2.is_empty() && sem_versao(&livres[k].2) == base && !usados.contains(&livres[k].0)) {
+                Some(k) => do_app(self, chave, do_grupo(k, &usados), &mut usados),
+                None => fechados.push((chave, i)),
             }
         }
-        let janelas: Vec<(HWND, String, String)> = self.janelas.iter().filter(|j| !topo() && !usados.contains(&j.hwnd)).map(|j| (j.hwnd, j.titulo.clone(), j.exe.clone())).collect();
-        for (hw, titulo, exe) in janelas {
-            let ic = self.icone(hw, &exe);
-            apps.push(novo(format!("j:{hw}"), Alvo::Janela(hw), ic, titulo, hw == fg, true));
+        for k in 0..livres.len() {
+            if !usados.contains(&livres[k].0) {
+                let chave = if agrupar { format!("a:{}", livres[k].3) } else { format!("j:{}", livres[k].0) };
+                do_app(self, chave, do_grupo(k, &usados), &mut usados);
+            }
         }
+        for (chave, i) in fechados {
+            let ic = self.icone_exe(&fixados[i]);
+            apps.push(novo(chave, Alvo::Fixado(i), ic, nome_do_exe(&fixados[i]), false, false));
+        }
+        // primeira vez: os fixados ficam na ordem deles, abertos ou não
+        apps.sort_by_key(|b| fixados.iter().position(|f| b.chave.strip_prefix("f:") == Some(f.to_lowercase().as_str())).unwrap_or(usize::MAX));
         let presentes: Vec<String> = apps.iter().map(|b| b.chave.clone()).collect();
         self.ordem.retain(|k| presentes.contains(k));
         for k in &presentes {
@@ -488,7 +523,7 @@ impl App {
         let n_band = if self.bat.is_some() { 3 } else { 2 };
         let larg_band = if self.cfg.mostrar_bandeja { self.px(24 * n_band + 16) } else { 0 };
         let mut x = rc.right - larg_area;
-        let caixa = |chave: &str, alvo, l, r| Botao { chave: chave.into(), alvo, rc: RECT { left: l, top: 0, right: r, bottom: h }, icone: 0, rotulo: String::new(), ativo: false, aberto: false };
+        let caixa = |chave: &str, alvo, l, r| Botao { chave: chave.into(), alvo, rc: RECT { left: l, top: 0, right: r, bottom: h }, icone: 0, rotulo: String::new(), ativo: false, aberto: false, grupo: vec![] };
         if larg_area > 0 {
             direita.push(caixa("area", Alvo::AreaDeTrabalho, x, rc.right));
         }
@@ -549,11 +584,8 @@ impl App {
             }
         }
         let limite = if topo() && self.gnome() && larg_relogio > 0 { (rc.right - larg_relogio) / 2 - self.px(8) } else { x - self.px(8) };
-        let mut inicio = if self.cfg.alinhamento == "centro" { ((rc.right - total) / 2).max(0) } else { 0 };
-        if inicio + total > limite {
-            inicio = 0;
-        }
-        let mut cx = inicio;
+        // no centro; se o lado direito (música, monitor) chega lá, recua só o que falta
+        let mut cx = if self.cfg.alinhamento == "centro" { ((rc.right - total) / 2).min(limite - total).max(0) } else { 0 };
         for b in esquerda.iter_mut() {
             let larg = b.rc.right;
             let larg = if cx + larg > limite { (limite - cx).max(0) } else { larg };
@@ -803,7 +835,7 @@ unsafe fn wndproc_dentro(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESUL
                         }
                         a.conferir_tela_cheia();
                         a.conferir_dock_livre();
-                        if a.cfg.substituir_barra_windows && !extra() {
+                        if a.cfg.substituir_barra_windows && !extra() && !SEM_EXPLORER.load(Ordering::Relaxed) {
                             // o Windows às vezes mostra a barra dele de novo (ex.: depois de trocar de resolução)
                             let mut voltou = false;
                             for b in barras_windows() {
@@ -1134,6 +1166,21 @@ unsafe fn wndproc_dentro(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESUL
             }
             0
         }
+        alternador::WM_ALTERNAR => {
+            alternador::pedido(wp, lp);
+            0
+        }
+        WM_EXPLORER => {
+            if wp == 0 {
+                bandeja::parar();
+            } else {
+                com_app(|a| a.explorer_voltou());
+                if com_app(|a| a.cfg.mostrar_setinha).unwrap_or(false) && !extra() {
+                    bandeja::iniciar(redesenhar_barra);
+                }
+            }
+            0
+        }
         WM_ABRIR_MENU => {
             abrir_menu_iniciar();
             0
@@ -1363,7 +1410,7 @@ fn main() {
         app.rede = sistema::rede();
         app.bat = sistema::bateria();
         if !extra() {
-            atualizar_gancho(app.cfg.menu_ativo && app.cfg.menu_tecla_windows);
+            app.ligar_gancho();
         }
         if notif::avisos::DONO.load(Ordering::SeqCst) && !app.cfg.notif_avisos {
             notif::avisos::desfazer(); // sobrou algo de uma queda
@@ -1390,6 +1437,7 @@ fn main() {
         if setinha {
             bandeja::iniciar(redesenhar_barra);
         }
+        vigiar_explorer(hwnd);
         SetTimer(hwnd, T_ORB, 50, None);
         redesenhar(hwnd);
         // avisos do Windows quando janelas abrem, fecham, trocam de título ou de foco (sem ficar perguntando)
@@ -1416,7 +1464,7 @@ fn main() {
                 UnhookWinEvent(g);
             }
         }
-        atualizar_gancho(false);
+        atualizar_gancho(false, false, false);
         CloseHandle(mutex);
     }
 }

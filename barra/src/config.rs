@@ -90,6 +90,9 @@ pub struct Config {
     pub topo_mostrar_app: bool,    // estilo Dock: nome do app em foco na barra de cima
     pub topo_monitor: Vec<String>, // estilo Dock: uso do sistema na barra de cima ("cpu", "memoria", "gpu", "disco")
     pub fonte: String,             // fonte dos textos da barra (sem ela instalada, usa Segoe UI)
+    pub agrupar: bool,             // um botão por app (sem os nomes ao lado); várias janelas abrem as miniaturas
+    pub alt_tab: bool,             // Alt+Tab do Mintaka
+    pub win_tab: bool,             // Win+Tab (visão de tarefas) do Mintaka
     pub monitor_painel: bool,      // clique no monitor: painel com gráficos (true) ou menu simples
 }
 
@@ -181,6 +184,9 @@ impl Default for Config {
             topo_mostrar_app: true,
             topo_monitor: vec![],
             fonte: "JetBrains Mono".into(),
+            agrupar: true,
+            alt_tab: true,
+            win_tab: true,
             monitor_painel: true,
         }
     }
@@ -286,7 +292,7 @@ impl App {
     pub(crate) fn aplicar_config(&mut self) {
         // gancho do teclado, bandeja e barra do Windows: só a barra do monitor principal cuida
         if !extra() {
-            atualizar_gancho(self.cfg.menu_ativo && self.cfg.menu_tecla_windows);
+            self.ligar_gancho();
         }
         self.cuidar_topo();
         self.cuidar_monitores();

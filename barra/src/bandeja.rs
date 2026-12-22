@@ -246,9 +246,14 @@ fn pedir_icones_agora() {
             todas.push(m);
         }
         let nossa = BANDEJA.with(|b| *b.borrow());
+        // o Explorer fica de fora: este aviso é ele quem manda, e os ícones dele já vêm pelo traynotify
+        let mut explorer = 0;
+        GetWindowThreadProcessId(GetShellWindow(), &mut explorer);
         let mut vistos: Vec<String> = vec![];
         for h in todas {
-            if h == nossa {
+            let mut pid = 0;
+            GetWindowThreadProcessId(h, &mut pid);
+            if h == nossa || pid == explorer {
                 continue;
             }
             let exe = crate::exe_da_janela(h).to_lowercase();

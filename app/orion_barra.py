@@ -87,7 +87,7 @@ PADRAO = {
     "mostrar_setinha": True, "velocidade_animacao": 1.0, "orb_tamanho": 30, "orb_respirar": True,
     "ocultos": [], "bandeja_fixos": [],
     "clique_meio_fecha": True, "relogio_12h": False, "mostrar_dia_semana": False, "ocultar_tela_cheia": True,
-    "rodinha_troca_janela": False, "menu_cantos": 10, "menu_opacidade": 251, "menu_pesquisa_web": True,
+    "rodinha_troca_janela": False, "agrupar": True, "alt_tab": True, "win_tab": True, "menu_cantos": 10, "menu_opacidade": 251, "menu_pesquisa_web": True,
     "menu_formato": "win11", "menu_buscador": "google", "menu_pesquisa_config": True, "menu_mostrar_recentes": False,
     "menu_recentes": [],
     # pesquisa do Iniciar: arquivos e pastas (igual a Config em barra/src/config.rs)
