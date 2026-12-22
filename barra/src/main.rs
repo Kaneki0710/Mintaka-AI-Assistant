@@ -7,6 +7,7 @@
 #![windows_subsystem = "windows"]
 
 mod alternador;
+mod areas;
 mod bandeja;
 mod busca;
 mod calendario;

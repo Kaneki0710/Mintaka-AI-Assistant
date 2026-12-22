@@ -905,8 +905,7 @@ class PaginasConfig:
                    lambda p: Alternador(p, b["agrupar"], lambda v: self._barra(agrupar=v), self.acento).pack())
         self.linha("tamanho", "Alt + Tab do Mintaka", "Troca de janela com miniaturas, no tema da barra.",
                    lambda p: Alternador(p, b["alt_tab"], lambda v: self._barra(alt_tab=v), self.acento).pack())
-        self.linha("tamanho", "Win + Tab do Mintaka", "Mostra todas as janelas; digite para achar uma. Desative para usar as "
-                   "áreas de trabalho virtuais do Windows.",
+        self.linha("tamanho", "Win + Tab do Mintaka", "Mostra todas as janelas e as áreas de trabalho; digite para achar uma janela.",
                    lambda p: Alternador(p, b["win_tab"], lambda v: self._barra(win_tab=v), self.acento).pack())
         self.linha("robo", "Reiniciar o Mintaka", "Encerra e abre o assistente novamente. Por voz: \"Ei, Mintaka, reinicia o Mintaka\".",
                    lambda p: Botao(p, "Reiniciar", self._reiniciar_orion, acento=self.acento).pack())

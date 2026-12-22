@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.2.6 (22/12/2026)
+**Áreas de trabalho no Win + Tab.**
+- O **Win + Tab** mostra as áreas de trabalho virtuais no topo: crie, troque, feche e arraste janelas de uma para outra. No Windows 11, mover janelas entre áreas ainda é só pelo Win + Tab do Windows.
+- Botão direito em uma janela do Win + Tab: mover para outra área, encaixar à esquerda ou à direita, minimizar e fechar.
+- Corrigido: clicar na pesquisa do Win + Tab fechava o painel.
+
 ## v1.2.5 (22/12/2026)
 **Alt + Tab e Win + Tab próprios, e correções na barra.**
 - **Alt + Tab** com miniaturas das janelas, nas cores da barra.

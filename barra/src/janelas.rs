@@ -34,6 +34,28 @@ pub fn exe_da_janela(hwnd: HWND) -> String {
 
 // Mesma regra que a barra do Windows usa para decidir quem aparece
 pub(crate) fn aparece_na_barra(hwnd: HWND, propria: HWND) -> bool {
+    !camuflada(hwnd) && e_janela_de_app(hwnd, propria)
+}
+
+/// Existe mas o Windows não mostra: está em outra área de trabalho, ou é um app da Store dormindo.
+pub(crate) fn camuflada(hwnd: HWND) -> bool {
+    let mut c: u32 = 0;
+    unsafe { DwmGetWindowAttribute(hwnd, DWMWA_CLOAKED as u32, &mut c as *mut u32 as *mut c_void, 4) };
+    c != 0
+}
+
+/// Janelas de todas as áreas de trabalho, a da frente primeiro.
+pub(crate) fn janelas_de_todas() -> Vec<HWND> {
+    let mut v: Vec<HWND> = Vec::new();
+    unsafe { EnumWindows(Some(enum_cb), &mut v as *mut Vec<HWND> as LPARAM) };
+    v.retain(|&h| e_janela_de_app(h, 0));
+    if let Ok(so) = std::env::var("ORION_ALTERNAR_TESTE") {
+        v.retain(|&h| texto_janela(h).starts_with(&so));
+    }
+    v
+}
+
+fn e_janela_de_app(hwnd: HWND, propria: HWND) -> bool {
     unsafe {
         if hwnd == propria || IsWindowVisible(hwnd) == 0 {
             return false;
@@ -44,11 +66,6 @@ pub(crate) fn aparece_na_barra(hwnd: HWND, propria: HWND) -> bool {
             return false;
         }
         if dono != 0 && ex & WS_EX_APPWINDOW == 0 {
-            return false;
-        }
-        let mut cloaked: u32 = 0;
-        DwmGetWindowAttribute(hwnd, DWMWA_CLOAKED as u32, &mut cloaked as *mut u32 as *mut c_void, 4);
-        if cloaked != 0 {
             return false;
         }
         if GetWindowTextLengthW(hwnd) == 0 {
